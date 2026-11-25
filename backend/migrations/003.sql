@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS diagnostics (
+ projectId TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+ media TEXT NOT NULL
+);

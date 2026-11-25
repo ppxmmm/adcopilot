@@ -1,0 +1,1 @@
+{"name":"ad-copilot","version":"1.0.0","private":true,"type":"module","engines":{"node":">=22.16"},"scripts":{"dev":"node --env-file-if-exists=.env scripts/run.js dev","build":"npm --prefix frontend run build","start":"node --env-file-if-exists=.env scripts/run.js start","backend":"node --env-file-if-exists=.env backend/index.js","test":"node --test"}}
