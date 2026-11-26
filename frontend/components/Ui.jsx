@@ -41,6 +41,7 @@ export function Shell({children,marketing=false,upload=false,guard}) {
   const router=useRouter();
   const pathname=usePathname();
   const onProjects=pathname==='/projects';
+  const onStory=onProjects||pathname==='/new'||pathname.startsWith('/review');
   function openPage(href) {
     return event=>{
       if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button!==0)return;
@@ -49,10 +50,19 @@ export function Shell({children,marketing=false,upload=false,guard}) {
       if(event.defaultPrevented)return;
       event.preventDefault();
       document.getElementById('main')?.classList.add('page-exit');
-      window.setTimeout(()=>router.push(href),480);
+      window.setTimeout(()=>router.push(href),380);
     };
   }
-  return <div className={marketing?'site marketing':'site workspace'}>
+  function followLink(event) {
+    const link=event.target.closest?.('a[href]');
+    if(!link||link.target||link.hasAttribute('download'))return;
+    const url=new URL(link.href,window.location.href);
+    if(url.origin!==window.location.origin)return;
+    if(url.pathname===window.location.pathname&&url.hash)return;
+    openPage(url.pathname+url.search)(event);
+  }
+  const story=marketing||onStory;
+  return <div className={story?'site marketing':'site workspace'}>
     <header className="site-header">
       <div className="header-inner">
         <Link href="/" className="logotype" onNavigate={guard}><Wordmark/></Link>
@@ -65,7 +75,7 @@ export function Shell({children,marketing=false,upload=false,guard}) {
         {upload&&<Link href="/new" className="button primary header-upload" onNavigate={guard}><Icon name="upload"/> อัปโหลดวิดีโอ</Link>}
       </div>
     </header>
-    <main id="main" tabIndex={-1}>{children}</main>
+    <main id="main" tabIndex={-1} onClick={followLink}>{children}</main>
   </div>;
 }
 export function PageTitle({title,description,children}) {

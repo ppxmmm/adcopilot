@@ -22,9 +22,12 @@ export function attachPlayer(host, project, api, onTime) {
   let buffering = false;
   let frame;
   let lastClock;
+  let held=null;
+  const playedPauses=new Set();
   let programVolume = Number.isFinite(video.volume) ? video.volume : 1;
   function nextCue() {
-    return activeAt(cues,video.currentTime)||cues.find(cue=>cue.startTime>video.currentTime);
+    return activeAt(cues.filter(cue=>cue.deliveryMode!=='pause'),video.currentTime)||
+      cues.find(cue=>cue.startTime>=video.currentTime&&!playedPauses.has(cue.id));
   }
   function announce(message) {
     if(status.textContent!==message)status.textContent=message;
@@ -46,6 +49,28 @@ export function attachPlayer(host, project, api, onTime) {
     void audio.play().catch(reportAudioError).finally(()=>{
       pending=false;
       if(!destroyed)sync();
+    });
+  }
+  function finishPause(resume) {
+    if(!held)return;
+    held=null;
+    audio.pause();
+    if(resume&&!destroyed)video.play().catch(()=>announce('กดเล่นเพื่อดูวิดีโอต่อ'));
+  }
+  audio.onended=()=>finishPause(true);
+  function startPause(cue,level) {
+    playedPauses.add(cue.id);
+    held=cue;
+    video.pause();
+    loadCue(cue);
+    audio.currentTime=0;
+    audio.volume=level;
+    audio.muted=!adVolume&&video.muted;
+    audio.playbackRate=video.playbackRate;
+    void audio.play().catch(error=>{
+      if(held!==cue)return;
+      reportAudioError(error);
+      finishPause(true);
     });
   }
   function primeAudio(cue) {
@@ -70,10 +95,18 @@ export function attachPlayer(host, project, api, onTime) {
       time.textContent=stamp+' / '+clock(project.duration);
     }
     onTime?.(video.currentTime);
-    const next=enabled?activeAt(cues,video.currentTime):undefined;
+    const level=adVolume?Number(adVolume.value):programVolume;
+    if(held){
+      audio.volume=level;
+      announce('หยุดภาพชั่วคราว · กำลังเล่นเสียงบรรยาย');
+      return;
+    }
+    const pauseCue=enabled&&level>0&&(!video.muted||adVolume)&&!video.paused&&!video.seeking&&!buffering&&!pending&&!audioError&&
+      cues.find(cue=>cue.deliveryMode==='pause'&&!playedPauses.has(cue.id)&&video.currentTime>=cue.startTime&&video.currentTime<cue.endTime);
+    if(pauseCue){video.volume=programVolume;startPause(pauseCue,level);return;}
+    const next=enabled?activeAt(cues.filter(cue=>cue.deliveryMode!=='pause'),video.currentTime):undefined;
     const upcoming=nextCue();
     const inRange=next&&!video.paused&&!video.seeking&&!buffering&&!video.ended;
-    const level=adVolume?Number(adVolume.value):programVolume;
     const audibleNow=inRange&&!priming&&!audioError&&!audio.paused&&level>0&&(!video.muted||adVolume);
     video.volume=audibleNow?programVolume*.25:programVolume;
     if(!inRange){
@@ -97,8 +130,8 @@ export function attachPlayer(host, project, api, onTime) {
   }
   const tick = () => {sync(); frame = requestAnimationFrame(tick);};
   const updatePlay = () => {
-    play.textContent = video.paused ? '▶' : '❚❚';
-    play.setAttribute('aria-label',video.paused?'เล่นวิดีโอ':'หยุดวิดีโอชั่วคราว');
+    play.textContent = video.paused&&!held ? '▶' : '❚❚';
+    play.setAttribute('aria-label',video.paused&&!held?'เล่นวิดีโอ':'หยุดวิดีโอชั่วคราว');
     sync();
   };
   function enable(value) {
@@ -109,18 +142,21 @@ export function attachPlayer(host, project, api, onTime) {
   toggle.onclick=()=>{
     if(!cues.length){sync();return;}
     enable(!enabled);
+    if(!enabled)finishPause(true);
     if(!enabled&&priming){priming=false;audio.pause();}
     if(enabled&&(video.paused||!activeAt(cues,video.currentTime)))primeAudio(nextCue()||cues[0]);
     sync();
   };
   play.onclick=()=>{
     audioError='';
+    if(held){finishPause(false);updatePlay();return;}
     if(video.paused){
       if(enabled&&!activeAt(cues,video.currentTime))primeAudio(nextCue());
       video.play().catch(()=>announce('เล่นวิดีโอไม่ได้'));
     }else video.pause();
   };
-  seek.oninput = () => {video.currentTime=Number(seek.value);sync();};
+  function resetPause() {finishPause(false);playedPauses.clear();}
+  seek.oninput = () => {resetPause();video.currentTime=Number(seek.value);sync();};
   volume.oninput = () => {programVolume=Number(volume.value);sync();};
   if (adVolume) adVolume.oninput = sync;
   rate.onchange = () => {video.playbackRate=Number(rate.value);sync();};
@@ -128,6 +164,7 @@ export function attachPlayer(host, project, api, onTime) {
   const syncEvents=['seeking','seeked','ratechange','volumechange','loadedmetadata'];
   for (const event of playbackEvents) video.addEventListener(event,updatePlay);
   for (const event of syncEvents) video.addEventListener(event,sync);
+  video.addEventListener('seeking',resetPause);
   video.onwaiting = () => {buffering=true;sync();};
   video.onplaying = () => {buffering=false;sync();};
   video.onerror = () => {status.textContent='ไม่สามารถโหลดวิดีโอได้';};
@@ -138,20 +175,24 @@ export function attachPlayer(host, project, api, onTime) {
       cancelAnimationFrame(frame);
       for (const event of playbackEvents) video.removeEventListener(event,updatePlay);
       for (const event of syncEvents) video.removeEventListener(event,sync);
+      video.removeEventListener('seeking',resetPause);
+      audio.onended=null;
       video.onwaiting=video.onplaying=video.onerror=null;
       video.pause();
       audio.pause();
       video.volume=programVolume;
     },
-    seek(timecode) {video.currentTime=timecode;sync();},
+    seek(timecode) {resetPause();video.currentTime=timecode;sync();},
     update(next) {
       cues=audible(next);
+      if(held&&!cues.some(cue=>cue.audioPath===held.audioPath))finishPause(true);
       if(!cues.length)enable(false);
       sync();
     },
     listen() {
       const cue=activeAt(cues,video.currentTime)||nextCue()||cues[0];
       if(!cue)return;
+      resetPause();
       enable(true);
       video.currentTime=cue.startTime;
       primeAudio(cue);

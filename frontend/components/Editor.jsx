@@ -202,7 +202,7 @@ export default function Editor({initial}) {
     if(!window.confirm('ลบโครงการ วิดีโอ และคำบรรยายทั้งหมดหรือไม่'))return;
     await run(async()=>{await api(path,'DELETE');router.replace('/projects');},'ลบโครงการแล้ว');
   }
-  return <Shell upload guard={guard}>
+  return <Shell guard={guard}>
     <div className="container page studio editing-studio">
       <nav className="project-back" aria-label="ตำแหน่งในโครงการ"><Link href="/projects" onNavigate={guard}><Icon name="back" size={15}/> กลับไปที่โครงการ</Link></nav>
       <PageTitle title={project.title} description={project.mode==='sample'?'โครงการตัวอย่าง':project.description}>

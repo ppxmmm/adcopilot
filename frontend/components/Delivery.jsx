@@ -40,6 +40,9 @@ export default function Delivery({initial,previewTime,onClose,onReview,onProject
   const current=project.segments.find(segment=>segment.id===currentId);
   const approved=published(project.segments);
   const playable=audible(project.segments);
+  const hasPause=playable.some(segment=>segment.deliveryMode==='pause');
+  const canExportAudio=playable.length>0&&!hasPause;
+  const exportFormat=!canExportAudio&&['mp4','wav'].includes(format)?'txt':format;
   const missing=approved.filter(s=>!playable.some(other=>other.id===s.id));
   const sample=project.tts==='sample';
   const canGenerate=missing.length>0&&(!sample||project.mode==='sample');
@@ -64,10 +67,10 @@ export default function Delivery({initial,previewTime,onClose,onReview,onProject
   async function download(e) {
     e.preventDefault();setBusy(true);setStatus({message:'กำลังเตรียมไฟล์…'});
     try{
-      const response=await fetch(url+'/export/'+format);
+      const response=await fetch(url+'/export/'+exportFormat);
       if(!response.ok)throw new Error((await response.json()).error);
       const objectUrl=URL.createObjectURL(await response.blob());
-      const a=document.createElement('a');a.href=objectUrl;a.download='ad-copilot.'+format;a.click();
+      const a=document.createElement('a');a.href=objectUrl;a.download='ad-copilot.'+exportFormat;a.click();
       setTimeout(()=>URL.revokeObjectURL(objectUrl),10000);
       setStatus({message:'ไฟล์พร้อมดาวน์โหลดแล้ว'});
     }catch(err){setStatus({message:err.message,error:true});}
@@ -122,8 +125,9 @@ export default function Delivery({initial,previewTime,onClose,onReview,onProject
         </section>}
         {!canGenerate&&missing.length>0&&<p className="callout">ต้องตั้งค่าผู้ให้บริการเสียงเพื่อสร้างเสียงสำหรับโครงการนี้</p>}
         {approved.length>0&&<details className="deliver-section" open={!canGenerate}><summary>ดาวน์โหลดผลงาน</summary>
-          <form onSubmit={download}><label>ประเภทไฟล์<select value={format} onChange={e=>setFormat(e.target.value)}>
-            {formats.map(([ext,title,needsAudio])=><option key={ext} value={ext} disabled={needsAudio&&!playable.length}>{title}</option>)}</select></label>
+          {hasPause&&<p>ใช้ลิงก์สำหรับผู้ชมเพื่อเล่นช่วงหยุดภาพพร้อมเสียงบรรยาย</p>}
+          <form onSubmit={download}><label>ประเภทไฟล์<select value={exportFormat} onChange={e=>setFormat(e.target.value)}>
+            {formats.map(([ext,title,needsAudio])=><option key={ext} value={ext} disabled={needsAudio&&!canExportAudio}>{title}</option>)}</select></label>
             <button className={'button '+(canGenerate?'secondary':'primary')} type="submit" disabled={busy}><Icon name="download"/> ดาวน์โหลด</button>
           </form>
         </details>}

@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {acceptedVideo,fileError,takeUpload} from '../lib/upload.js';
-import {Icon,Notice,PageTitle,Shell,Stages} from './Ui.jsx';
+import {Icon,Notice,Shell} from './Ui.jsx';
 
 export default function Upload({mode}) {
   const router=useRouter();
@@ -63,26 +63,52 @@ export default function Upload({mode}) {
     xhr.send(file);
   }
   function browse() {input.current.value='';input.current.click();}
-  return <Shell><div className="container page upload-page">
-    <Stages active="upload"/>
-    <PageTitle title="อัปโหลดวิดีโอ" description="เลือกไฟล์ที่คุณต้องการเพิ่มเสียงบรรยายภาพ"/>
-    <form id="upload-form" onSubmit={submit}>
-      <input ref={input} hidden type="file" accept={acceptedVideo} aria-label="เลือกไฟล์วิดีโอ" onChange={e=>choose(e.target.files[0])}/>
-      {!file&&<div className={'drop'+(drag?' drag':'')} onDragOver={e=>{e.preventDefault();setDrag(true);}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDrag(false);}} onDrop={e=>{e.preventDefault();setDrag(false);choose(e.dataTransfer.files[0]);}}>
-        <span className="drop-icon"><Icon name="upload" size={26}/></span><strong>ลากวิดีโอมาวางที่นี่</strong>
-        <button className="button primary" type="button" onClick={browse}>เลือกวิดีโอ</button><span>MP4, MOV หรือ WebM · สูงสุด 200 MB · 10 นาที</span>
-      </div>}
-      {file&&<section id="selected-file">
-        {source&&<video id="upload-preview" src={source} controls playsInline preload="metadata" aria-label="ตัวอย่างวิดีโอที่เลือก"/>}
-        <div className="file-summary"><strong>{file.name}</strong><button className="text-link" type="button" disabled={busy} onClick={browse}>เปลี่ยนไฟล์</button></div>
-        <label className="upload-title">ชื่อโครงการ<input name="title" maxLength={120} required value={title} onChange={e=>setTitle(e.target.value)}/></label>
-        <label className="check"><input name="rights" type="checkbox" required/><span>ฉันเป็นเจ้าของวิดีโอหรือได้รับอนุญาตให้นำมาใช้{ai?' และยินยอมให้ส่งภาพตัวอย่างไปวิเคราะห์':''}</span></label>
-        <details className="upload-advanced"><summary>การตั้งค่าเพิ่มเติม</summary><label>รายละเอียดโครงการ<textarea name="description" maxLength={1000} rows={3}/></label></details>
-        {!ai&&<p className="muted demo-upload-note">โหมดสาธิต · ระบบจะบันทึกวิดีโอจริงไว้ให้คุณเพิ่มคำบรรยายเอง</p>}
-        {progress!==null&&<progress max="100" value={progress} aria-label="ความคืบหน้าการอัปโหลด"/>}
-        <button type="submit" className="button primary" disabled={busy}>{ai?'เริ่มวิเคราะห์วิดีโอ':'อัปโหลดและเริ่มตรวจทาน'} <Icon name="arrow"/></button>
-      </section>}
-      <Notice {...status}/>
-    </form>
+  function watchDrag(event) {
+    event.preventDefault();
+    if(!request.current)setDrag(true);
+  }
+  function sprocket(){return <span className="new-sprocket" aria-hidden="true">{Array.from({length:6},(_,index)=><i key={index}/>)}</span>;}
+  return <Shell><div className="new-bench">
+    <section className="new-bench-main" aria-labelledby="new-title">
+      <div className="story-container new-bench-grid">
+        <div className={'new-gate'+(drag?' is-drag':'')}
+          onDragOver={watchDrag}
+          onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDrag(false);}}
+          onDrop={e=>{e.preventDefault();setDrag(false);choose(e.dataTransfer.files[0]);}}>
+          {file&&source
+            ?<figure className="new-preview"><video id="upload-preview" src={source} controls playsInline preload="metadata" aria-label="ตัวอย่างวิดีโอที่เลือก"/><figcaption><span>{file.name}</span><button className="text-link" type="button" disabled={busy} onClick={browse}>เปลี่ยนไฟล์</button></figcaption></figure>
+            :<button type="button" className="new-aperture" onClick={browse}>
+              {sprocket()}
+              <span className="new-aperture-copy"><Icon name="upload" size={22}/><strong>วางวิดีโอที่นี่</strong><span>หรือคลิกเพื่อเลือกไฟล์</span><span className="new-formats">MP4, MOV, WebM</span></span>
+              {sprocket()}
+            </button>}
+        </div>
+        <div className="new-desk">
+          <h1 id="new-title">สร้างโครงการใหม่</h1>
+          <p>{file?'ตั้งชื่อโครงการ แล้วยืนยันสิทธิ์ก่อนเริ่มตรวจทาน':'เริ่มจากวิดีโอที่คุณมีสิทธิ์นำมาใช้'}</p>
+          <form id="upload-form" onSubmit={submit}>
+            <input ref={input} hidden type="file" accept={acceptedVideo} aria-label="เลือกไฟล์วิดีโอ" onChange={e=>choose(e.target.files[0])}/>
+            {!file&&<>
+              <ol className="new-steps">
+                <li><span>1</span>เลือกไฟล์วิดีโอ</li>
+                <li><span>2</span>ตั้งชื่อและยืนยันสิทธิ์</li>
+                <li><span>3</span>ตรวจทานคำบรรยายทีละช่วง</li>
+              </ol>
+              <div className="projects-actions"><button className="button primary" type="button" onClick={browse}><Icon name="upload"/> เลือกวิดีโอ</button></div>
+            </>}
+            {file&&<section id="selected-file" className="new-fields">
+              <label>ชื่อโครงการ<input name="title" maxLength={120} required value={title} onChange={e=>setTitle(e.target.value)}/></label>
+              <label className="check"><input name="rights" type="checkbox" required/><span>ฉันเป็นเจ้าของวิดีโอหรือได้รับอนุญาตให้นำมาใช้{ai?' และยินยอมให้ส่งภาพตัวอย่างไปวิเคราะห์':''}</span></label>
+              <details className="upload-advanced"><summary>การตั้งค่าเพิ่มเติม</summary><label>รายละเอียดโครงการ<textarea name="description" maxLength={1000} rows={3}/></label></details>
+              {!ai&&<p className="new-note">โหมดสาธิต · ระบบจะบันทึกวิดีโอจริงไว้ให้คุณเพิ่มคำบรรยายเอง</p>}
+              {progress!==null&&<progress max="100" value={progress} aria-label="ความคืบหน้าการอัปโหลด"/>}
+              <div className="projects-actions"><button type="submit" className="button primary" disabled={busy}>{ai?'เริ่มวิเคราะห์วิดีโอ':'อัปโหลดและเริ่มตรวจทาน'} <Icon name="arrow"/></button></div>
+            </section>}
+            <Notice {...status}/>
+          </form>
+        </div>
+      </div>
+    </section>
+    <footer className="projects-foot"><div className="story-container"><span>AD Copilot</span><span className="hero-sprocket" aria-hidden="true">{Array.from({length:7},(_,index)=><i key={index}/>)}</span><span>เสียงบรรยายภาพภาษาไทย · ตรวจทานก่อนสร้างเสียง</span></div></footer>
   </div></Shell>;
 }

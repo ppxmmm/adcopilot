@@ -101,7 +101,7 @@ test('upload, private covers, review, sharing, audio generation, and published e
     assert.equal((await call(publicPath+'/audio/'+segment.id+'?v='+audioKey)).status,200);
     for(const kind of ['txt','json','wav','mp4']) {
       const response=await auth(path+'/export/'+kind);
-      assert.equal(response.status,200,kind);
+      assert.equal(response.status,200,kind+"\n"+diagnostics);
       assert.ok((await response.arrayBuffer()).byteLength>30,kind);
     }
     const revision=p.segments[0].revision;

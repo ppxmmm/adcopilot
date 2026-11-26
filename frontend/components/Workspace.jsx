@@ -42,6 +42,8 @@ export default function Workspace({view,id}) {
     }catch(err){setError(err.message);}
     finally{setRestarting(false);}
   }
+  if(view==='new'&&!error&&!value)return <Shell><div className="new-bench is-loading" aria-busy="true"><section className="new-bench-main"><div className="story-container new-bench-grid"><div className="new-aperture" aria-hidden="true"/><div className="new-desk"><h1>สร้างโครงการใหม่</h1></div></div></section></div></Shell>;
+  if(view==='projects'&&!error&&!value)return <Shell><div className="projects-story is-loading"><section className="projects-open"><div className="story-container"><h1>โครงการของฉัน</h1></div></section></div></Shell>;
   if(error||!value)return <Shell><div className="container page narrow"><PageTitle title={error?'เปิดหน้าไม่ได้':'กำลังโหลด…'}/>
     <Notice message={error} error/>{error&&<><button type="button" className="button secondary" onClick={()=>{setError('');setRetry(n=>n+1);}}>ลองอีกครั้ง</button> <Link className="text-link" href="/projects">กลับไปที่โครงการ</Link></>}
   </div></Shell>;

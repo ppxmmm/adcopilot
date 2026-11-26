@@ -20,6 +20,8 @@ mkdirSync(base,{recursive:true});
 const db = new DatabaseSync(join(base,'projects.sqlite'));
 db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;');
 for (const migration of ['001','002','003','004']) db.exec(readFileSync(join(here,'migrations',migration+'.sql'),'utf8'));
+if(!db.prepare('PRAGMA table_info(segments)').all().some(column=>column.name==='deliveryMode'))
+  db.exec("ALTER TABLE segments ADD COLUMN deliveryMode TEXT NOT NULL DEFAULT 'inline' CHECK(deliveryMode IN ('inline','pause'))");
 db.exec("UPDATE jobs SET status='failed',errorMessage='เซิร์ฟเวอร์เริ่มใหม่ โปรดลองอีกครั้ง' WHERE status='processing'; UPDATE projects SET status='failed' WHERE status='processing';");
 const one = (sql,...args) => db.prepare(sql).get(...args);
 const all = (sql,...args) => db.prepare(sql).all(...args);
@@ -27,7 +29,7 @@ const run = (sql,...args) => db.prepare(sql).run(...args);
 const folder = id => join(base,id);
 const segments = id => all('SELECT * FROM segments WHERE projectId=? ORDER BY startTime',id);
 const markers = id => all('SELECT time FROM timeline_markers WHERE projectId=? ORDER BY time',id).map(row=>row.time);
-const insert = (id,s,source,status='draft') => run('INSERT INTO segments(id,projectId,startTime,endTime,descriptionText,status,source) VALUES(?,?,?,?,?,?,?)',randomUUID(),id,s.startTime,s.endTime,s.descriptionText,status,source);
+const insert = (id,s,source,status='draft') => run('INSERT INTO segments(id,projectId,startTime,endTime,descriptionText,status,source,deliveryMode) VALUES(?,?,?,?,?,?,?,?)',randomUUID(),id,s.startTime,s.endTime,s.descriptionText,status,source,s.deliveryMode??'inline');
 const fail = (message,status=400) => Object.assign(new Error(message),{status});
 const stages = new Set();
 const ttsJobs = new Set();
@@ -194,7 +196,7 @@ async function makeAudio(p,s,voice,user) {
     }
     const duration = Number((await probe(output)).format.duration);
     if (!Number.isFinite(duration) || duration <= 0) throw fail('อ่านระยะเวลาของเสียงไม่ได้');
-    if (duration > s.endTime-s.startTime) throw fail('เสียงยาว '+duration.toFixed(1)+' วินาที กรุณาย่อคำบรรยายหรือขยายช่วงเวลา');
+    if (s.deliveryMode!=='pause' && duration > s.endTime-s.startTime) throw fail('เสียงยาว '+duration.toFixed(1)+' วินาที กรุณาย่อคำบรรยาย ขยายช่วงเวลา หรือเลือกหยุดภาพเพื่อบรรยาย');
     const changed = run("UPDATE segments SET audioPath=?,audioDuration=?,updatedAt=CURRENT_TIMESTAMP WHERE id=? AND revision=? AND status='approved' AND approvedBy=?",filename,duration,s.id,s.revision,user);
     if (!changed.changes) throw fail('คำบรรยายเปลี่ยนระหว่างสร้างเสียง กรุณาลองใหม่',409);
     saved = true;
@@ -207,6 +209,7 @@ async function makeAudio(p,s,voice,user) {
 }
 async function exportMedia(req,res,p,kind) {
   const list = audible(segments(p.id));
+  if(list.some(s=>s.deliveryMode==='pause'))throw fail('ใช้ลิงก์ผู้ชมเพื่อเล่นช่วงหยุดภาพพร้อมเสียงบรรยาย');
   if (!list.length) throw fail('ต้องมีเสียงที่สร้างจากคำบรรยายที่อนุมัติแล้ว');
   const dir = folder(p.id);
   const out = join(dir,randomUUID()+'.'+(kind==='wav'?'wav':'mp4'));
@@ -242,7 +245,7 @@ async function route(req,res) {
     const shared = one('SELECT p.* FROM shares s JOIN projects p ON p.id=s.projectId WHERE s.token=? AND p.status=\'ready\'',token);
     if (!shared) throw fail('ลิงก์นี้ไม่พร้อมใช้งาน',404);
     const allowed = audible(segments(shared.id));
-    if (!action) return json(res,{title:shared.title,description:shared.description,duration:shared.duration,segments:allowed.map(({id,startTime,endTime,audioPath,audioDuration,status})=>({id,startTime,endTime,audioPath,audioDuration,status}))});
+    if (!action) return json(res,{title:shared.title,description:shared.description,duration:shared.duration,segments:allowed.map(({id,startTime,endTime,audioPath,audioDuration,status,deliveryMode})=>({id,startTime,endTime,audioPath,audioDuration,status,deliveryMode}))});
     if (action==='video'||action==='poster') {
       const dir = shared.mode==='sample'?sample:folder(shared.id);
       return sendFile(req,res,join(dir,action==='video'?shared.videoPath:shared.mode==='sample'?'classroom.jpg':'poster.jpg'),{privateFile:true});
@@ -342,7 +345,7 @@ async function route(req,res) {
       if (!current || input.revision !== current.revision) throw fail('คำบรรยายเปลี่ยนแล้ว กรุณาโหลดใหม่',409);
       const updated = editSegment(current,validateSegment(input,p.duration,segments(id).filter(item=>item.id!==s.id)));
       if (updated !== current) {
-        run("UPDATE segments SET startTime=?,endTime=?,descriptionText=?,status='review',source='human',approvedBy=NULL,approvedAt=NULL,audioPath=NULL,audioDuration=NULL,revision=revision+1,updatedAt=CURRENT_TIMESTAMP WHERE id=?",updated.startTime,updated.endTime,updated.descriptionText,s.id);
+        run("UPDATE segments SET startTime=?,endTime=?,descriptionText=?,deliveryMode=?,status='review',source='human',approvedBy=NULL,approvedAt=NULL,audioPath=NULL,audioDuration=NULL,revision=revision+1,updatedAt=CURRENT_TIMESTAMP WHERE id=?",updated.startTime,updated.endTime,updated.descriptionText,updated.deliveryMode,s.id);
         if (current.audioPath) await rm(join(folder(id),current.audioPath),{force:true});
       }
     } catch(error) {throw fail(error.message,error.status);}

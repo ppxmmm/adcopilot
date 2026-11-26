@@ -23,11 +23,15 @@ test('validation rejects invalid and overlapping narration intervals',()=>{
   assert.throws(()=>validateSegment({...cue,startTime:16},60));
   assert.throws(()=>validateSegment({...cue,descriptionText:'   '},60));
   assert.throws(()=>validateSegment(cue,60,[{startTime:15,endTime:20}]));
-  assert.deepEqual(validateSegment(cue,60,[{startTime:16,endTime:20}]),{startTime:12,endTime:16,descriptionText:cue.descriptionText});
+  assert.deepEqual(validateSegment(cue,60,[{startTime:16,endTime:20}]),{startTime:12,endTime:16,descriptionText:cue.descriptionText,deliveryMode:'inline'});
+  assert.equal(validateSegment({...cue,deliveryMode:'pause'},60).deliveryMode,'pause');
+  assert.throws(()=>validateSegment({...cue,deliveryMode:'unknown'},60));
 });
 test('only approved clips that fit are scheduled, even after seeking',()=>{
   const clips=audible([cue,{...cue,id:'draft',status:'draft'},{...cue,id:'long',audioDuration:5},{...cue,id:'silent',audioPath:null}]);
   assert.deepEqual(clips,[cue]);
+  const extended={...cue,deliveryMode:'pause',audioDuration:5};
+  assert.deepEqual(audible([extended]),[extended]);
   assert.equal(activeAt(clips,11.99),undefined);
   assert.equal(activeAt(clips,12),cue);
   assert.equal(activeAt(clips,14.5),cue);
