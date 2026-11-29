@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {activeAt, audible, editSegment, published, validateSegment} from '../shared/domain.js';
-import {narrationOpenings, quietWindows} from '../backend/media.js';
+import {draftOpenings, narrationOpenings, quietWindows} from '../backend/media.js';
 
 const cue = {id:'cue',startTime:12,endTime:16,descriptionText:'นักเรียนเข้าห้อง',status:'approved',audioPath:'clip.mp3',audioDuration:3,approvedBy:'reviewer',approvedAt:'today'};
 
@@ -50,4 +50,15 @@ test('a continuous soundtrack still gets spaced slots at scene changes',()=>{
   for (let index=1;index<slots.length;index++) assert.ok(slots[index][0]>=slots[index-1][1]);
   assert.deepEqual(narrationOpenings([],[],60),[]);
   assert.equal(narrationOpenings([[1,20]],[5],60)[0][0],1.4);
+});
+test('AI fills sparse narration windows with pauses across the video',()=>{
+  const approved={startTime:.5,endTime:5,status:'approved'};
+  const {candidates,openings}=draftOpenings([[0,5.37]],[.07],97.56,[approved]);
+  assert.deepEqual(candidates,[[.5,5]]);
+  assert.equal(openings[0].deliveryMode,'inline');
+  assert.deepEqual(openings.slice(1).map(cue=>[cue.startTime,cue.deliveryMode]),[
+    [20.4,'pause'],[40.4,'pause'],[60.4,'pause'],[80.4,'pause']
+  ]);
+  const silent=draftOpenings([[0,60]],[],60,[]);
+  assert.deepEqual(silent.openings.map(cue=>cue.deliveryMode),['inline','inline','inline']);
 });

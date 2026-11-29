@@ -7,8 +7,8 @@ import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {pipeline} from 'node:stream/promises';
 import {Transform} from 'node:stream';
-import {analyze, ff, findCandidates, inspectSignals, probe} from './media.js';
-import {narrate, ttsMode, visionEnabled, voices} from './providers.js';
+import {analyze, ff, findCandidates, inspectSignals, probe, renderExport} from './media.js';
+import {narrate, ttsMode, visionEnabled, visionProvider, voices} from './providers.js';
 import {coverInfo,saveCover} from './cover.js';
 import {audible, clock, editSegment, published, validateSegment} from '../shared/domain.js';
 
@@ -16,6 +16,8 @@ const base = resolve(process.env.DATA_DIR || 'data');
 const here = fileURLToPath(new URL('.',import.meta.url));
 const sample = join(here,'demo');
 const limit = 200 * 1024 * 1024;
+const maxUploadProjects = Number(process.env.MAX_UPLOAD_PROJECTS) || Infinity;
+const maxVideoJobs = Number(process.env.MAX_VIDEO_JOBS) || Infinity;
 mkdirSync(base,{recursive:true});
 const db = new DatabaseSync(join(base,'projects.sqlite'));
 db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;');
@@ -34,6 +36,7 @@ const fail = (message,status=400) => Object.assign(new Error(message),{status});
 const stages = new Set();
 const ttsJobs = new Set();
 const coverJobs = new Set();
+let pendingUploads = 0;
 const demoSignals = JSON.parse(readFileSync(join(sample,'diagnostics.json'),'utf8'));
 const demoCue = [
   [12,16,'นักเรียนเดินเข้าห้องเรียนที่ว่างเปล่า'],
@@ -71,9 +74,19 @@ function processProject(project,{draftOnly=false}={}) {
       const stage = (step,progress) => run('UPDATE jobs SET stage=?,progress=? WHERE projectId=?',step,progress,id);
       stage('signals',30);
       const signals = await inspectSignals(output,prepared.duration);
-      const {drafts,candidates} = draftOnly || mode === 'ai'
-        ? await analyze(prepared,folder(id),signals.cuts,stage,segments(id))
-        : {drafts:[],candidates:await findCandidates(output,prepared.duration,signals.cuts)};
+      let drafts = [];
+      let candidates;
+      let draftFailure = null;
+      if (draftOnly || mode === 'ai') {
+        try {
+          ({drafts,candidates} = await analyze(prepared,folder(id),signals.cuts,stage,segments(id)));
+        } catch (error) {
+          if (draftOnly) throw error;
+          console.error('Initial AI draft failed:',error.message.slice(-1200));
+          draftFailure = 'ร่างด้วย AI ไม่สำเร็จ คุณสามารถเขียนเองหรือลองร่างอีกครั้ง';
+        }
+      }
+      candidates ??= await findCandidates(output,prepared.duration,signals.cuts);
       db.exec('BEGIN');
       try {
         const occupied=segments(id);
@@ -83,8 +96,8 @@ function processProject(project,{draftOnly=false}={}) {
           occupied.push(draft);
         }
         run('INSERT OR REPLACE INTO diagnostics(projectId,media) VALUES(?,?)',id,JSON.stringify({...signals,candidates}));
-        run("UPDATE jobs SET status='ready',stage='done',progress=100 WHERE projectId=?",id);
-        run("UPDATE projects SET status='ready',mode=?,updatedAt=CURRENT_TIMESTAMP WHERE id=?",draftOnly?'ai':mode,id);
+        run("UPDATE jobs SET status=?,stage='done',progress=100,errorMessage=? WHERE projectId=?",draftFailure?'failed':'ready',draftFailure,id);
+        run("UPDATE projects SET status='ready',mode=?,updatedAt=CURRENT_TIMESTAMP WHERE id=?",draftFailure?'demo':draftOnly?'ai':mode,id);
         db.exec('COMMIT');
       } catch (error) {db.exec('ROLLBACK');throw error;}
     } catch (error) {
@@ -149,7 +162,10 @@ function identity(req,res) {
 function details(p) {
   const recorded = one('SELECT media FROM diagnostics WHERE projectId=?',p.id);
   const diagnostics = p.mode==='sample' ? demoSignals : recorded ? JSON.parse(recorded.media) : {levels:[],cuts:[]};
-  return {...p,diagnostics,canDraft:p.mode!=='sample'&&visionEnabled(),segments:segments(p.id),markers:markers(p.id),job:one('SELECT * FROM jobs WHERE projectId=?',p.id),share:one('SELECT token FROM shares WHERE projectId=?',p.id)?.token,tts:ttsMode(),voices};
+  return {...p,diagnostics,canDraft:p.mode!=='sample'&&visionEnabled(),visionProvider:visionProvider(),segments:segments(p.id),markers:markers(p.id),job:one('SELECT * FROM jobs WHERE projectId=?',p.id),share:one('SELECT token FROM shares WHERE projectId=?',p.id)?.token,tts:ttsMode(),voices:voices()};
+}
+function requireVideoCapacity() {
+  if (pendingUploads + stages.size >= maxVideoJobs) throw fail('ระบบกำลังเตรียมวิดีโอหรือร่างคำบรรยาย กรุณาลองใหม่อีกครั้ง',429);
 }
 async function upload(req,user,url) {
   const title = (url.searchParams.get('title') || '').trim();
@@ -158,11 +174,17 @@ async function upload(req,user,url) {
   if (!title || title.length > 120 || description.length > 1000 || url.searchParams.get('rights') !== '1') throw fail('ตรวจสอบชื่อโครงการและยืนยันสิทธิ์การใช้งาน');
   if (!['mp4','mov','webm'].includes(extension)) throw fail('รองรับเฉพาะ MP4, MOV และ WebM');
   if (Number(req.headers['content-length']) > limit) throw fail('ไฟล์มีขนาดเกิน 200 MB',413);
+  const draft = url.searchParams.get('draft') === '1';
+  if (draft && !visionEnabled()) throw fail('ยังไม่ได้เชื่อมบริการร่างคำบรรยาย AI',503);
+  requireVideoCapacity();
+  if (Number.isFinite(maxUploadProjects) && pendingUploads + one("SELECT count(*) AS total FROM projects WHERE mode!='sample'").total >= maxUploadProjects)
+    throw fail('โครงการที่อัปโหลดเต็มแล้ว กรุณาลบโครงการที่ไม่ใช้หรือติดต่อผู้ดูแล',429);
   const id = randomUUID();
   mkdirSync(folder(id));
   const file = join(folder(id),'upload');
   let size = 0;
   let data;
+  pendingUploads++;
   try {
     await pipeline(req,new Transform({transform(chunk,_,next) {
       size += chunk.length;
@@ -172,15 +194,16 @@ async function upload(req,user,url) {
     const duration = Number(data?.format?.duration);
     if (!data?.streams?.some(s=>s.codec_type==='video') || !/(^|,)(mov|mp4|webm)(,|$)/.test(data?.format?.format_name || '') || !Number.isFinite(duration) || duration <= 0 || duration > 600)
       throw fail('เลือกไฟล์วิดีโอที่เปิดได้และยาวไม่เกิน 10 นาที');
-    const mode = visionEnabled()?'ai':'demo';
+    const mode = draft?'ai':'demo';
     run("INSERT INTO projects(id,ownerId,title,description,videoPath,duration,status,mode) VALUES(?,?,?,?,?,?,'processing',?)",id,user,title,description,'upload',duration,mode);
   } catch (error) {await rm(folder(id),{recursive:true,force:true});throw error;}
+  finally {pendingUploads--;}
   processProject(one('SELECT * FROM projects WHERE id=?',id));
   return {id};
 }
 async function makeAudio(p,s,voice,user) {
   if (s.status !== 'approved') throw fail('อนุมัติคำบรรยายก่อนสร้างเสียง');
-  if (!voices.includes(voice)) throw fail('เสียงที่เลือกไม่ถูกต้อง');
+  if (!voices().includes(voice)) throw fail('เสียงที่เลือกไม่ถูกต้อง');
   if (ttsJobs.has(s.id)) throw fail('กำลังสร้างเสียงสำหรับช่วงนี้',409);
   mkdirSync(folder(p.id),{recursive:true});
   const filename = randomUUID()+'.mp3';
@@ -189,7 +212,7 @@ async function makeAudio(p,s,voice,user) {
   ttsJobs.add(s.id);
   let saved = false;
   try {
-    if (preset >= 0 && ttsMode() !== 'cloud') {
+    if (preset >= 0 && ['sample','local'].includes(ttsMode())) {
       await ff(['-i',join(sample,'cue-'+preset+'.mp3'),'-c','copy',output]);
     } else {
       await narrate(s.descriptionText,voice,output);
@@ -209,26 +232,16 @@ async function makeAudio(p,s,voice,user) {
 }
 async function exportMedia(req,res,p,kind) {
   const list = audible(segments(p.id));
-  if(list.some(s=>s.deliveryMode==='pause'))throw fail('ใช้ลิงก์ผู้ชมเพื่อเล่นช่วงหยุดภาพพร้อมเสียงบรรยาย');
+  if(kind==='wav'&&list.some(s=>s.deliveryMode==='pause'))throw fail('เลือก MP4 เพื่อส่งออกวิดีโอพร้อมช่วงหยุดภาพและเสียงบรรยาย');
   if (!list.length) throw fail('ต้องมีเสียงที่สร้างจากคำบรรยายที่อนุมัติแล้ว');
   const dir = folder(p.id);
-  const out = join(dir,randomUUID()+'.'+(kind==='wav'?'wav':'mp4'));
+  const out = join(dir,randomUUID()+'.'+kind);
   const input = p.mode==='sample'?join(sample,p.videoPath):join(dir,p.videoPath);
-  const audio = kind==='mp4' && (await probe(input)).streams.some(s=>s.codec_type==='audio');
-  const inputs = list.flatMap(s=>['-i',join(dir,s.audioPath)]);
-  const offset = kind==='mp4'?1:0;
-  const filters = list.map((s,i)=>'['+(i+offset)+':a]aformat=sample_rates=48000:channel_layouts=stereo,adelay='+Math.round(s.startTime*1000)+':all=1[a'+i+']');
-  if (audio) {
-    const ducked = list.map(s=>'between(t\\,'+s.startTime+'\\,'+Math.min(s.endTime,s.startTime+s.audioDuration)+')').join('+');
-    filters.push("[0:a]volume='if("+ducked+"\\,0.25\\,1)':eval=frame[bed]");
-  }
-  const sources = list.map((_,i)=>'[a'+i+']').join('')+(audio?'[bed]':'');
-  filters.push(sources+'amix=inputs='+(list.length+Number(audio))+':normalize=0:duration=longest,alimiter=limit=0.95,apad,atrim=duration='+p.duration+'[out]');
   try {
-    await ff([...(offset?['-i',input]:[]),...inputs,'-filter_complex',filters.join(';'),...(offset?['-map','0:v:0','-c:v','copy','-c:a','aac','-movflags','+faststart']:[]),'-map','[out]',out]);
+    await renderExport(input,list.map(cue=>({...cue,audioPath:join(dir,cue.audioPath)})),p.duration,out,kind);
     const now = audible(segments(p.id));
     if (now.length !== list.length || list.some(s=>!now.some(n=>n.id===s.id&&n.audioPath===s.audioPath))) throw fail('คำบรรยายเปลี่ยนระหว่างส่งออก กรุณาลองใหม่',409);
-    await sendFile(req,res,out,{download:'ad-'+(offset?'mixed':'track')+'.'+kind,privateFile:true});
+    await sendFile(req,res,out,{download:'ad-'+(kind==='mp4'?'mixed':'track')+'.'+kind,privateFile:true});
   } finally {await rm(out,{force:true});}
 }
 async function route(req,res) {
@@ -257,7 +270,7 @@ async function route(req,res) {
   const user = identity(req,res);
   if (path==='/api/projects' && method==='GET') {
     const projects = all('SELECT p.*, (SELECT count(*) FROM segments WHERE projectId=p.id) total, (SELECT count(*) FROM segments WHERE projectId=p.id AND status=\'approved\') approved FROM projects p WHERE ownerId=? ORDER BY createdAt DESC',user);
-    return json(res,{projects:projects.map(project=>({...project,...coverInfo(folder(project.id))})),mode:visionEnabled()?'ai':'demo'});
+    return json(res,{projects:projects.map(project=>({...project,...coverInfo(folder(project.id))})),mode:visionEnabled()?'ai':'demo',visionProvider:visionProvider()});
   }
   if (path==='/api/demo' && method==='POST') return json(res,{id:createDemo(user)});
   if (path==='/api/upload' && method==='POST') return json(res,await upload(req,user,url),201);
@@ -308,11 +321,13 @@ async function route(req,res) {
     const current=one('SELECT * FROM projects WHERE id=? AND ownerId=?',id,user);
     if(!current||current.status!=='ready'||current.mode==='sample'||stages.has(id))
       throw fail('โครงการนี้ยังไม่พร้อมสำหรับการร่างด้วย AI',409);
+    requireVideoCapacity();
     processProject(current,{draftOnly:true});
     return json(res,details(current),202);
   }
   if (action==='retry' && method==='POST' && p.status==='failed') {
     if(p.mode==='ai'&&!visionEnabled())throw fail('เชื่อมบริการ AI แล้วลองอีกครั้ง',503);
+    requireVideoCapacity();
     processProject(p);
     return json(res,details(p));
   }

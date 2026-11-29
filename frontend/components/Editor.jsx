@@ -28,6 +28,7 @@ export default function Editor({initial}) {
   const [drafting,setDrafting]=useState(initial.job?.status==='processing');
   const [draftProgress,setDraftProgress]=useState(initial.job?.progress||0);
   const [draftError,setDraftError]=useState(initial.job?.status==='failed'?initial.job.errorMessage:'');
+  const knownSegmentIds=useRef(new Set(initial.segments.map(segment=>segment.id)));
   const video=useRef(null),timeline=useRef(null),cursor=useRef(0),preview=useRef(null);
   const path='/projects/'+project.id;
   const endpoint='/api'+path;
@@ -66,11 +67,12 @@ export default function Editor({initial}) {
           setDraftError(updated.job.errorMessage||'สร้างฉบับร่างไม่สำเร็จ');
           return;
         }
-        const aiDrafts=updated.segments.filter(s=>s.source==='ai'&&s.status==='draft');
+        const aiDrafts=updated.segments.filter(s=>s.source==='ai'&&s.status==='draft'&&!knownSegmentIds.current.has(s.id));
         if(aiDrafts.length){
           setSelected(current=>current??aiDrafts[0].id);
           setRail('descriptions');
-          setStatus({message:'ฉบับร่าง AI พร้อมตรวจทาน '+aiDrafts.length+' ช่วง'});
+          const paused=aiDrafts.filter(segment=>segment.deliveryMode==='pause').length;
+          setStatus({message:'เพิ่มฉบับร่าง AI '+aiDrafts.length+' ช่วง'+(paused?' · แบบหยุดภาพ '+paused+' ช่วง':'')});
         } else setStatus({message:'ไม่พบช่วงเพิ่มเติมที่เหมาะกับการร่างคำบรรยาย'});
       } catch(err) {
         if(!controller.signal.aborted){
@@ -84,7 +86,11 @@ export default function Editor({initial}) {
   },[drafting,path]);
   async function generateDrafts() {
     if(drafting||!project.canDraft)return;
-    if(!window.confirm('ส่งเฉพาะเฟรมตัวอย่างของวิดีโอนี้ไปยัง OpenAI เพื่อร่างคำบรรยายภาษาไทยหรือไม่?'))return;
+    const confirmation=project.visionProvider==='openai'
+      ? 'ส่งเฉพาะเฟรมตัวอย่างของวิดีโอนี้ไปยัง OpenAI เพื่อร่างคำบรรยายภาษาไทยหรือไม่?'
+      : 'ใช้เฟรมตัวอย่างของวิดีโอนี้ร่างคำบรรยายภาษาไทยบนเซิร์ฟเวอร์นี้หรือไม่?';
+    if(!window.confirm(confirmation))return;
+    knownSegmentIds.current=new Set(project.segments.map(segment=>segment.id));
     setDraftError('');
     setDraftProgress(0);
     setDrafting(true);

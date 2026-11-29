@@ -25,7 +25,7 @@ The **ทดลองโครงการตัวอย่าง** button open
 
 The root launcher runs Next.js on port 3000 and binds the backend privately to loopback on port 3101. Set `PORT` or `BACKEND_PORT` to change either port.
 
-## Configure live AI and Thai speech
+## Configure AI drafting and Thai speech
 
 ```sh
 cp .env.example .env
@@ -33,7 +33,11 @@ python3 -m venv .venv
 .venv/bin/pip install -r backend/requirements.txt
 ```
 
-Set `PYTHON_BIN=.venv/bin/python`, `OPENAI_API_KEY`, `VISION_MODEL`, and `TTS_MODEL` in the root `.env`. The backend sends selected video frames to the vision provider and sends approved narration text to the speech provider. AI drafts require human approval before speech generation and export. To draft for an existing project, open its review workspace and choose **ร่างคำบรรยายด้วย AI**. The app asks before sending selected frames and adds drafts only in unoccupied intervals, preserving existing descriptions and approvals. Use `DEMO_MODE=1` to disable cloud analysis. The speech adapter can be independently configured. On macOS, `LOCAL_TTS=1` can enable the installed Kanya system voice when cloud speech is disabled.
+Set `PYTHON_BIN=.venv/bin/python` in the root `.env`. To draft with Ollama, start Ollama, run `ollama pull gemma3:4b`, and set `OLLAMA_URL=http://127.0.0.1:11434`. To draft with OpenAI, leave `OLLAMA_URL` unset and set `OPENAI_API_KEY` and `VISION_MODEL`. Use `DEMO_MODE=1` to disable AI drafting.
+
+Choose whether to draft with AI when uploading a video. You can also open an existing project and choose **ร่างคำบรรยายด้วย AI**. The backend sends only selected frames to the configured vision provider and adds drafts in unoccupied intervals. AI drafts require human approval before speech generation and export.
+
+For Thai speech, set `AZURE_SPEECH_REGION` and `AZURE_SPEECH_KEY` for an Azure Speech resource, or set `OPENAI_API_KEY` and `TTS_MODEL` for OpenAI speech. On macOS, set `LOCAL_TTS=1` to use the installed Kanya voice when no cloud speech provider is configured. Cloud providers receive the approved narration text.
 
 The editor supports frame seeking, editable narration intervals, audio peaks, scene cuts, and candidate narration windows. The player uses the video clock to synchronize narration with play, seek, and speed changes. Downloads include TXT, JSON, WAV, and mixed MP4. Viewer links are read-only and revocable.
 
@@ -56,5 +60,22 @@ docker run --rm --env-file .env -e HOST=0.0.0.0 -e PORT=3000 -e DATA_DIR=/app/da
 ```
 
 For separate processes, run the backend from the repository root with `PORT=3101 npm run backend` and start the built frontend with `AD_BACKEND_URL=http://127.0.0.1:3101 npm --prefix frontend run start`. Set the backend URL to the private service address when the two processes run on different hosts. Expose the frontend over HTTPS, set `SECURE_COOKIE=1`, and provide a persistent backend data volume. The reverse proxy should support 200 MB request bodies and long-running exports. One backend process should own each SQLite data directory.
+
+## Deploy an invite-only beta on a Linux VM
+
+1. Install Docker with Compose on the VM. Point a DNS hostname to the VM and allow inbound TCP ports 80 and 443 for Caddy's HTTPS setup. Keep the app and Ollama ports private.
+2. Copy `.env.example` to `.env.cloud` on the VM and restrict it with `chmod 600 .env.cloud`. Set `PUBLIC_HOST` to the DNS hostname and enter the region and key for your Azure Speech resource. Use the F0 tier if staying within its free quota.
+3. Run `docker run --rm -it caddy:2 caddy hash-password` and enter the beta password when prompted. Paste the bcrypt result in single quotes as `BETA_PASSWORD_HASH` in `.env.cloud`. Give only invited testers the beta username and password.
+4. Start Ollama and download the model before accepting AI jobs. If you change `OLLAMA_MODEL`, pull the matching model.
+
+   ```sh
+   docker compose --env-file .env.cloud up -d --wait ollama
+   docker compose --env-file .env.cloud exec ollama ollama pull gemma3:4b
+   docker compose --env-file .env.cloud up -d --build
+   ```
+
+5. Open the HTTPS URL from another device. Upload a short clip, draft with AI, edit and approve the script, generate Thai speech, and try both playback modes. Verify that a second browser can open a viewer link without beta credentials and that revoking the link blocks playback.
+
+The deployment limits uploads to 20 active uploaded projects and allows one upload or video analysis job at a time by default. Set `MAX_UPLOAD_PROJECTS` and `MAX_VIDEO_JOBS` in `.env.cloud` to adjust these limits. Caddy protects the studio with the shared beta login. Individual projects still use the browser's session cookie. Anyone with an active viewer link can watch that project. Back up the `project-data` volume, which holds SQLite and project media, and keep it when updating containers.
 
 IBM Plex Sans Thai is bundled under the [SIL Open Font License](frontend/public/IBM-Plex-Sans-Thai-OFL.txt).

@@ -24,7 +24,7 @@ class Media extends EventTarget {
   }
 }
 
-test('player follows seek, pause, rate, volume, and approval changes',async t=>{
+function playerFixture(t,segments) {
   const video=new Media();
   const narration=new Media();
   globalThis.Audio=class {constructor(){return narration;}};
@@ -42,14 +42,19 @@ test('player follows seek, pause, rate, volume, and approval changes',async t=>{
     '[data-ad-volume]':Object.assign(new Control(),{value:'.85'}),
     '[data-rate]':new Control()
   };
-  const approved={id:'cue',startTime:12,endTime:16,status:'approved',audioPath:'voice.mp3',audioDuration:3};
-  const player=attachPlayer({querySelector:selector=>controls[selector]},{duration:30,segments:[approved]},'/api/project');
+  const player=attachPlayer({querySelector:selector=>controls[selector]},{duration:30,segments},'/api/project');
   t.after(()=>{
     player.destroy();
     delete globalThis.Audio;
     delete globalThis.requestAnimationFrame;
     delete globalThis.cancelAnimationFrame;
   });
+  return {video,narration,controls,player};
+}
+
+test('player follows seek, pause, rate, volume, and approval changes',async t=>{
+  const approved={id:'cue',startTime:12,endTime:16,status:'approved',audioPath:'voice.mp3',audioDuration:3};
+  const {video,narration,controls,player}=playerFixture(t,[approved]);
 
   await video.play();
   player.seek(13);
@@ -88,5 +93,22 @@ test('player follows seek, pause, rate, volume, and approval changes',async t=>{
   assert.ok(Math.abs(narration.currentTime-.2)<1e-9);
   assert.equal(narration.paused,false);
   player.update([{...approved,status:'review'}]);
+  assert.equal(narration.paused,true);
+});
+
+test('pause narration holds the video until the clip ends, then resumes once',async t=>{
+  const cue={id:'cue',startTime:12,endTime:13,status:'approved',audioPath:'voice.mp3',audioDuration:5,deliveryMode:'pause'};
+  const {video,narration,controls,player}=playerFixture(t,[cue]);
+  controls['[data-ad]'].onclick();
+  await new Promise(setImmediate);
+  await video.play();
+  player.seek(12);
+  assert.equal(video.paused,true);
+  assert.equal(narration.paused,false);
+  assert.equal(narration.currentTime,0);
+
+  narration.onended();
+  assert.equal(video.currentTime,12);
+  assert.equal(video.paused,false);
   assert.equal(narration.paused,true);
 });

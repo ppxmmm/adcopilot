@@ -11,6 +11,7 @@ const backend=spawn(process.execPath,['backend/index.js'],{
 });
 const webEnv={...process.env,AD_BACKEND_URL:backendUrl};
 delete webEnv.OPENAI_API_KEY;
+delete webEnv.AZURE_SPEECH_KEY;
 const web=spawn(process.execPath,['node_modules/next/dist/bin/next',process.argv[2]||'dev','--hostname',process.env.HOST||'127.0.0.1','--port',process.env.PORT||'3000'],{
   cwd:frontend,stdio:'inherit',env:webEnv
 });

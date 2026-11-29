@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp, readFile, rm} from 'node:fs/promises';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
+import {probe} from '../backend/media.js';
 
 test('upload, private covers, review, sharing, audio generation, and published exports', {timeout:90000}, async()=>{
   const directory=await mkdtemp(join(tmpdir(),'ad-copilot-test-'));
   const server=spawn(process.execPath,['backend/index.js'],{
-    env:{...process.env,PORT:'0',HOST:'127.0.0.1',DATA_DIR:directory,DEMO_MODE:'1',OPENAI_API_KEY:'',LOCAL_TTS:'0'},
+    env:{...process.env,PORT:'0',HOST:'127.0.0.1',DATA_DIR:directory,DEMO_MODE:'1',OPENAI_API_KEY:'',AZURE_SPEECH_KEY:'',LOCAL_TTS:'0',MAX_UPLOAD_PROJECTS:'1',MAX_VIDEO_JOBS:''},
     stdio:['ignore','pipe','pipe']
   });
   let diagnostics='';
@@ -35,6 +36,8 @@ test('upload, private covers, review, sharing, audio generation, and published e
     const file=await readFile('backend/demo/classroom.mp4');
     const rejectedRights=await call('/upload?name=test.mp4&title=Video',{method:'POST',headers:{cookie},body:'x'});
     assert.equal(rejectedRights.status,400);
+    const rejectedDraft=await call('/upload'+query+'&draft=1',{method:'POST',headers:{cookie},body:file});
+    assert.equal(rejectedDraft.status,503);
     const uploaded=await call('/upload'+query,{method:'POST',headers:{cookie},body:file});
     assert.equal(uploaded.status,201);
     const {id:uploadedId}=await uploaded.json();
@@ -45,6 +48,7 @@ test('upload, private covers, review, sharing, audio generation, and published e
       await delay(300);
     }
     assert.equal(upload.status,'ready',JSON.stringify(upload.job));
+    assert.equal((await call('/upload'+query,{method:'POST',headers:{cookie},body:file})).status,429);
     assert.deepEqual(upload.segments,[]);
     assert.equal(upload.diagnostics.levels.length,96);
     assert.ok(upload.diagnostics.levels.some(value=>value>0));
@@ -112,6 +116,22 @@ test('upload, private covers, review, sharing, audio generation, and published e
     assert.equal((await call(publicPath+'/audio/'+segment.id+'?v='+audioKey)).status,404);
     assert.deepEqual(await (await auth(path+'/export/json')).json(),[]);
     assert.equal((await auth(segmentPath+'/approve','POST',{revision})).status,409);
+
+    p=await (await auth(segmentPath,'PATCH',{...segment,revision:p.segments[0].revision,endTime:13,deliveryMode:'pause'})).json();
+    p=await (await auth(segmentPath+'/approve','POST',{revision:p.segments[0].revision})).json();
+    p=await (await auth(segmentPath+'/tts','POST',{revision:p.segments[0].revision,voice:'coral'})).json();
+    assert.ok(p.segments[0].audioDuration>1,'pause narration can outlast its video window');
+    assert.equal((await (await call(publicPath)).json()).segments[0].deliveryMode,'pause');
+    const mixed=await auth(path+'/export/mp4');
+    assert.equal(mixed.status,200,mixed.ok?undefined:await mixed.text());
+    assert.equal(mixed.headers.get('content-type'),'video/mp4');
+    const mixedFile=join(directory,'paused-export.mp4');
+    await writeFile(mixedFile,Buffer.from(await mixed.arrayBuffer()));
+    const exported=await probe(mixedFile);
+    assert.ok(Math.abs(Number(exported.format.duration)-p.duration-p.segments[0].audioDuration)<.15);
+    assert.deepEqual(exported.streams.map(stream=>stream.codec_type),['video','audio']);
+    assert.equal((await auth(path+'/export/wav')).status,400);
+    assert.equal((await auth(path+'/export/txt')).status,200);
     assert.equal((await auth(path+'/share','DELETE')).status,200);
     assert.equal((await call(publicPath)).status,404);
     assert.equal((await auth('/projects/'+uploadedId,'DELETE')).status,200);

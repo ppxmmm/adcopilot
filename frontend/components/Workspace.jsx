@@ -48,7 +48,7 @@ export default function Workspace({view,id}) {
     <Notice message={error} error/>{error&&<><button type="button" className="button secondary" onClick={()=>{setError('');setRetry(n=>n+1);}}>ลองอีกครั้ง</button> <Link className="text-link" href="/projects">กลับไปที่โครงการ</Link></>}
   </div></Shell>;
   if(view==='projects')return <Projects projects={value.projects}/>;
-  if(view==='new')return <Upload mode={value.mode}/>;
+  if(view==='new')return <Upload mode={value.mode} visionProvider={value.visionProvider}/>;
   if(view==='watch')return <Playback initial={value} token={id}/>;
   if(value.status!=='ready'||view==='processing'){
     const failed=value.status==='failed';

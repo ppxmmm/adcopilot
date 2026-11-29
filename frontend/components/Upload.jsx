@@ -4,7 +4,7 @@ import {useRouter} from 'next/navigation';
 import {acceptedVideo,fileError,takeUpload} from '../lib/upload.js';
 import {Icon,Notice,Shell} from './Ui.jsx';
 
-export default function Upload({mode}) {
+export default function Upload({mode,visionProvider}) {
   const router=useRouter();
   const input=useRef(null);
   const request=useRef(null);
@@ -41,6 +41,7 @@ export default function Upload({mode}) {
     if(!file||request.current)return;
     const data=new FormData(e.currentTarget);
     const query=new URLSearchParams({title,description:data.get('description')||'',rights:data.get('rights')==='on'?'1':'0',name:file.name});
+    if(ai&&data.get('draft')==='on')query.set('draft','1');
     const xhr=new XMLHttpRequest();
     request.current=xhr;setBusy(true);setProgress(0);setStatus({message:'กำลังอัปโหลดวิดีโอ'});
     xhr.open('POST','/api/upload?'+query);
@@ -98,11 +99,11 @@ export default function Upload({mode}) {
             </>}
             {file&&<section id="selected-file" className="new-fields">
               <label>ชื่อโครงการ<input name="title" maxLength={120} required value={title} onChange={e=>setTitle(e.target.value)}/></label>
-              <label className="check"><input name="rights" type="checkbox" required/><span>ฉันเป็นเจ้าของวิดีโอหรือได้รับอนุญาตให้นำมาใช้{ai?' และยินยอมให้ส่งภาพตัวอย่างไปวิเคราะห์':''}</span></label>
+              <label className="check"><input name="rights" type="checkbox" required/><span>ฉันเป็นเจ้าของวิดีโอหรือได้รับอนุญาตให้นำมาใช้</span></label>
+              {ai&&<label className="check"><input name="draft" type="checkbox" disabled={busy}/><span>ให้ AI ร่างคำบรรยายจากเฟรมตัวอย่าง{visionProvider==='openai'?' โดยส่งเฟรมไปยัง OpenAI':' บนเซิร์ฟเวอร์นี้'}</span></label>}
               <details className="upload-advanced"><summary>การตั้งค่าเพิ่มเติม</summary><label>รายละเอียดโครงการ<textarea name="description" maxLength={1000} rows={3}/></label></details>
-              {!ai&&<p className="new-note">โหมดสาธิต · ระบบจะบันทึกวิดีโอจริงไว้ให้คุณเพิ่มคำบรรยายเอง</p>}
               {progress!==null&&<progress max="100" value={progress} aria-label="ความคืบหน้าการอัปโหลด"/>}
-              <div className="projects-actions"><button type="submit" className="button primary" disabled={busy}>{ai?'เริ่มวิเคราะห์วิดีโอ':'อัปโหลดและเริ่มตรวจทาน'} <Icon name="arrow"/></button></div>
+              <div className="projects-actions"><button type="submit" className="button primary" disabled={busy}>อัปโหลดวิดีโอ <Icon name="arrow"/></button></div>
             </section>}
             <Notice {...status}/>
           </form>

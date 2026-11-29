@@ -1,0 +1,10 @@
+{$PUBLIC_HOST} {
+	@studio not path /watch/* /api/share/* /_next/static/* /ad-wordmark.svg /ad-copilot-cord-base.png /brand.png /*.woff2
+	basic_auth @studio {
+		{$BETA_USERNAME} {$BETA_PASSWORD_HASH}
+	}
+
+	reverse_proxy app:3000 {
+		header_up -Authorization
+	}
+}

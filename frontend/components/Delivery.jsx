@@ -34,15 +34,15 @@ export default function Delivery({initial,previewTime,onClose,onReview,onProject
   const [busy,setBusy]=useState(false);
   const [voice,setVoice]=useState(initial.voices[0]||'coral');
   const [shareBusy,setShareBusy]=useState(false);
-  const [format,setFormat]=useState(audible(initial.segments).length?'mp4':'txt');
+  const [format,setFormat]=useState('mp4');
   const [currentId,setCurrentId]=useState(()=>descriptionAt(initial.segments,previewTime??0)?.id);
   const shareInput=useRef(null);
   const current=project.segments.find(segment=>segment.id===currentId);
   const approved=published(project.segments);
   const playable=audible(project.segments);
   const hasPause=playable.some(segment=>segment.deliveryMode==='pause');
-  const canExportAudio=playable.length>0&&!hasPause;
-  const exportFormat=!canExportAudio&&['mp4','wav'].includes(format)?'txt':format;
+  const canExportAudio=playable.length>0;
+  const exportFormat=format==='wav'&&hasPause?'mp4':!canExportAudio&&['mp4','wav'].includes(format)?'txt':format;
   const missing=approved.filter(s=>!playable.some(other=>other.id===s.id));
   const sample=project.tts==='sample';
   const canGenerate=missing.length>0&&(!sample||project.mode==='sample');
@@ -119,15 +119,16 @@ export default function Delivery({initial,previewTime,onClose,onReview,onProject
           </button>:<Link className="button primary" href={'/review/'+project.id}>กลับไปตรวจทาน</Link>}</div>}
         {canGenerate&&<section className="deliver-section">
           <h3>สร้างเสียงบรรยาย</h3><p>เหลือ {missing.length} ช่วงที่ยังไม่มีเสียง</p>
-          {project.tts==='cloud'&&<details><summary>เลือกเสียง</summary><label>เสียงภาษาไทย<select value={voice} onChange={e=>setVoice(e.target.value)}>{project.voices.map(value=><option key={value}>{value}</option>)}</select></label></details>}
+          {['cloud','azure'].includes(project.tts)&&<details><summary>เลือกเสียง</summary><label>เสียงภาษาไทย<select value={voice} onChange={e=>setVoice(e.target.value)}>{project.voices.map(value=><option key={value}>{value}</option>)}</select></label></details>}
+          {project.tts==='azure'&&<p>ข้อความที่อนุมัติจะถูกส่งไปยัง Azure Speech เพื่อสร้างเสียง</p>}
           {sample&&<p>เสียงตัวอย่างใช้ได้กับข้อความเดิมของโครงการ</p>}
           <button className="button primary" type="button" onClick={generate} disabled={busy||shareBusy}><Icon name="sound"/> สร้างเสียงบรรยาย</button>
         </section>}
         {!canGenerate&&missing.length>0&&<p className="callout">ต้องตั้งค่าผู้ให้บริการเสียงเพื่อสร้างเสียงสำหรับโครงการนี้</p>}
         {approved.length>0&&<details className="deliver-section" open={!canGenerate}><summary>ดาวน์โหลดผลงาน</summary>
-          {hasPause&&<p>ใช้ลิงก์สำหรับผู้ชมเพื่อเล่นช่วงหยุดภาพพร้อมเสียงบรรยาย</p>}
+          {hasPause&&<p>ไฟล์ MP4 จะค้างภาพระหว่างบรรยาย แล้วเล่นต่อเมื่อเสียงจบ</p>}
           <form onSubmit={download}><label>ประเภทไฟล์<select value={exportFormat} onChange={e=>setFormat(e.target.value)}>
-            {formats.map(([ext,title,needsAudio])=><option key={ext} value={ext} disabled={needsAudio&&!canExportAudio}>{title}</option>)}</select></label>
+            {formats.map(([ext,title,needsAudio])=><option key={ext} value={ext} disabled={(needsAudio&&!canExportAudio)||(ext==='wav'&&hasPause)}>{title}</option>)}</select></label>
             <button className={'button '+(canGenerate?'secondary':'primary')} type="submit" disabled={busy}><Icon name="download"/> ดาวน์โหลด</button>
           </form>
         </details>}
