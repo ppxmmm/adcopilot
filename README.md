@@ -15,6 +15,8 @@ Open [AD Copilot](http://127.0.0.1:3000). Drag a video onto the home page or cho
 
 The **ทดลองโครงการตัวอย่าง** button opens a real demo project. Approve a sample segment, open **ดูตัวอย่างและส่งออก**, generate the bundled narration, then turn on **AD** in the preview. Demo uploads use real files, measured audio and scene information, and manual narration editing. The demo project includes pre-recorded clips for its original captions.
 
+Choose **ลองเดโม Chicken** beside the video picker to open the food-chain clip. In the editor, choose **สร้างร่างด้วย AI · เดโม** to load 16 prepared Thai drafts that follow the scene and explain the food chain. Review and approve the cues, then generate the bundled voices, turn on AD, and download the mixed MP4. The bundled narration was synthesized with [PyThaiNLP MakHamTTS](https://huggingface.co/pythainlp/MakHamTTS). It supports the supplied text and timing edits without AI credentials. Custom text can use a configured TTS provider.
+
 ## Folder structure
 
 - `frontend/app/` is the Next.js App Router. `frontend/components/` contains the landing page, upload, projects, editor, timeline, playback, and delivery React components.
@@ -56,5 +58,7 @@ docker run --rm --env-file .env -e HOST=0.0.0.0 -e PORT=3000 -e DATA_DIR=/app/da
 ```
 
 For separate processes, run the backend from the repository root with `PORT=3101 npm run backend` and start the built frontend with `AD_BACKEND_URL=http://127.0.0.1:3101 npm --prefix frontend run start`. Set the backend URL to the private service address when the two processes run on different hosts. Expose the frontend over HTTPS, set `SECURE_COOKIE=1`, and provide a persistent backend data volume. The reverse proxy should support 200 MB request bodies and long-running exports. One backend process should own each SQLite data directory.
+
+For a Vercel pitch deployment, use the Next.js preset with Root Directory `frontend` and include source files outside that directory so the build can import `shared/`. Run the Docker image on a container host with a persistent volume at `/app/data`. For a media-only process, override its command with `node backend/index.js` and set `HOST=0.0.0.0`, the host's required `PORT`, `SECURE_COOKIE=1`, and `DEMO_MODE=1`. Set both `AD_BACKEND_URL` and `AD_MEDIA_ORIGIN` to the backend HTTPS origin in Vercel before building. The first is the JSON API upstream, and the second enables media rewrites for video, narration, and MP4/WAV downloads. Keep external rewrite caching disabled for these authenticated routes. Use a separate backend volume for Preview and Production. See the [pitch deployment plan](PITCH-DEMO-PLAN.md) for the release checks.
 
 IBM Plex Sans Thai is bundled under the [SIL Open Font License](frontend/public/IBM-Plex-Sans-Thai-OFL.txt).

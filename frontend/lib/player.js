@@ -13,6 +13,7 @@ export function attachPlayer(host, project, api, onTime) {
   const adVolume = host.querySelector('[data-ad-volume]');
   const rate = host.querySelector('[data-rate]');
   let cues = audible(project.segments);
+  const bedGain = project.mode==='chicken'?(project.demoRevision===2?0.055:0.1):0.25;
   let enabled = false;
   let current = null;
   let pending = false;
@@ -108,7 +109,7 @@ export function attachPlayer(host, project, api, onTime) {
     const upcoming=nextCue();
     const inRange=next&&!video.paused&&!video.seeking&&!buffering&&!video.ended;
     const audibleNow=inRange&&!priming&&!audioError&&!audio.paused&&level>0&&(!video.muted||adVolume);
-    video.volume=audibleNow?programVolume*.25:programVolume;
+    video.volume=audibleNow?programVolume*bedGain:programVolume;
     if(!inRange){
       if(!priming)audio.pause();
     }else if(!priming&&!audioError){

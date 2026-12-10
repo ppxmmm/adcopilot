@@ -34,7 +34,7 @@ export default function Delivery({initial,previewTime,onClose,onReview,onProject
   const [busy,setBusy]=useState(false);
   const [voice,setVoice]=useState(initial.voices[0]||'coral');
   const [shareBusy,setShareBusy]=useState(false);
-  const [format,setFormat]=useState(audible(initial.segments).length?'mp4':'txt');
+  const [format,setFormat]=useState('mp4');
   const [currentId,setCurrentId]=useState(()=>descriptionAt(initial.segments,previewTime??0)?.id);
   const shareInput=useRef(null);
   const current=project.segments.find(segment=>segment.id===currentId);
@@ -45,7 +45,8 @@ export default function Delivery({initial,previewTime,onClose,onReview,onProject
   const exportFormat=!canExportAudio&&['mp4','wav'].includes(format)?'txt':format;
   const missing=approved.filter(s=>!playable.some(other=>other.id===s.id));
   const sample=project.tts==='sample';
-  const canGenerate=missing.length>0&&(!sample||project.mode==='sample');
+  const generatable=project.mode==='chicken'?missing.filter(s=>s.canGenerateAudio):sample&&project.mode!=='sample'?[]:missing;
+  const canGenerate=generatable.length>0;
   const path='/projects/'+project.id;
   const url='/api'+path;
   function updateProject(next) {
@@ -56,8 +57,8 @@ export default function Delivery({initial,previewTime,onClose,onReview,onProject
     setBusy(true);
     const errors=[];
     try{
-      for(const [index,segment] of missing.entries()){
-        setStatus({message:'กำลังสร้างเสียง '+(index+1)+' / '+missing.length+'…'});
+      for(const [index,segment] of generatable.entries()){
+        setStatus({message:'กำลังสร้างเสียง '+(index+1)+' / '+generatable.length+'…'});
         try{updateProject(await api(path+'/segments/'+segment.id+'/tts','POST',{revision:segment.revision,voice}));}
         catch(err){errors.push(clock(segment.startTime,true)+' '+err.message);}
       }
@@ -118,12 +119,12 @@ export default function Delivery({initial,previewTime,onClose,onReview,onProject
             <Icon name={project.segments.length?'arrow':'plus'} size={16}/> {project.segments.length?'ไปยังช่วงรอตรวจ':'เพิ่มคำบรรยายช่วงแรก'}
           </button>:<Link className="button primary" href={'/review/'+project.id}>กลับไปตรวจทาน</Link>}</div>}
         {canGenerate&&<section className="deliver-section">
-          <h3>สร้างเสียงบรรยาย</h3><p>เหลือ {missing.length} ช่วงที่ยังไม่มีเสียง</p>
-          {project.tts==='cloud'&&<details><summary>เลือกเสียง</summary><label>เสียงภาษาไทย<select value={voice} onChange={e=>setVoice(e.target.value)}>{project.voices.map(value=><option key={value}>{value}</option>)}</select></label></details>}
+          <h3>สร้างเสียงบรรยาย</h3><p>สร้างเสียงได้อีก {generatable.length} ช่วง</p>
+          {project.tts==='cloud'&&project.mode!=='chicken'&&<details><summary>เลือกเสียง</summary><label>เสียงภาษาไทย<select value={voice} onChange={e=>setVoice(e.target.value)}>{project.voices.map(value=><option key={value}>{value}</option>)}</select></label></details>}
           {sample&&<p>เสียงตัวอย่างใช้ได้กับข้อความเดิมของโครงการ</p>}
           <button className="button primary" type="button" onClick={generate} disabled={busy||shareBusy}><Icon name="sound"/> สร้างเสียงบรรยาย</button>
         </section>}
-        {!canGenerate&&missing.length>0&&<p className="callout">ต้องตั้งค่าผู้ให้บริการเสียงเพื่อสร้างเสียงสำหรับโครงการนี้</p>}
+        {missing.length>generatable.length&&<p className="callout">{project.mode==='chicken'?'เสียงเดโมใช้กับข้อความตัวอย่างเดิมได้ การสร้างเสียงจากข้อความที่แก้ต้องเชื่อมผู้ให้บริการเสียง':'ต้องตั้งค่าผู้ให้บริการเสียงเพื่อสร้างเสียงสำหรับโครงการนี้'}</p>}
         {approved.length>0&&<details className="deliver-section" open={!canGenerate}><summary>ดาวน์โหลดผลงาน</summary>
           {hasPause&&<p>ใช้ลิงก์สำหรับผู้ชมเพื่อเล่นช่วงหยุดภาพพร้อมเสียงบรรยาย</p>}
           <form onSubmit={download}><label>ประเภทไฟล์<select value={exportFormat} onChange={e=>setFormat(e.target.value)}>

@@ -58,7 +58,7 @@ const VideoPlayer=forwardRef(function VideoPlayer({project,endpoint,viewer=false
       <span id={seekId+'-ad-status'} role="status" data-ad-status/>
       {available&&<button type="button" className="ad-listen" onClick={()=>controller.current?.listen()}><Icon name="headphones" size={15}/> ฟังช่วงเสียงบรรยาย</button>}
     </div>
-    {viewer&&<div className="ad-mix" hidden={!available}><label><Icon name="headphones"/> ระดับเสียงบรรยายภาพ <input data-ad-volume type="range" min="0" max="1" step=".05" defaultValue=".85"/></label></div>}
+    {viewer&&<div className="ad-mix" hidden={!available}><label><Icon name="headphones"/> ระดับเสียงบรรยายภาพ <input data-ad-volume type="range" min="0" max="1" step=".05" defaultValue={project.mode==='chicken'?'1':'.85'}/></label></div>}
   </div>;
 });
 export default VideoPlayer;

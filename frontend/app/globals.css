@@ -86,7 +86,7 @@ svg{flex:none}
 .hero-voice-draw path{fill:none;stroke:#086181;stroke-width:3;stroke-linecap:round}
 .hero-rec{width:7px;height:7px;border-radius:50%;background:#d4533c}
 .cinema-hero p{margin:29px 0 20px;color:#3d5866;font-size:clamp(16px,1.6vw,21px);max-width:435px;line-height:1.6}
-.hero-uploader{display:inline-flex;gap:12px;align-items:center;background:#fffdf9e8;border:1px dashed #668b9e;padding:9px 13px 9px 9px;border-radius:11px;max-width:100%}
+.hero-uploader{display:inline-flex;flex-wrap:wrap;gap:12px;align-items:center;background:#fffdf9e8;border:1px dashed #668b9e;padding:9px 13px 9px 9px;border-radius:11px;max-width:100%}
 .hero-uploader.dragging{background:#d9edf6;border-color:#20708d}
 .hero-uploader span{font-size:13px;color:#224554}
 .hero-uploader small{font-size:11px;color:#4c6775}

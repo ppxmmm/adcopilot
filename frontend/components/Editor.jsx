@@ -31,6 +31,7 @@ export default function Editor({initial}) {
   const video=useRef(null),timeline=useRef(null),cursor=useRef(0),preview=useRef(null);
   const path='/projects/'+project.id;
   const endpoint='/api'+path;
+  const chicken=project.mode==='chicken';
   const pending=project.segments.filter(s=>s.status!=='approved');
   const approved=published(project.segments).length;
   useEffect(()=>{
@@ -84,12 +85,20 @@ export default function Editor({initial}) {
   },[drafting,path]);
   async function generateDrafts() {
     if(drafting||!project.canDraft)return;
-    if(!window.confirm('ส่งเฉพาะเฟรมตัวอย่างของวิดีโอนี้ไปยัง OpenAI เพื่อร่างคำบรรยายภาษาไทยหรือไม่?'))return;
+    if(!chicken&&!window.confirm('ส่งเฉพาะเฟรมตัวอย่างของวิดีโอนี้ไปยัง OpenAI เพื่อร่างคำบรรยายภาษาไทยหรือไม่?'))return;
     setDraftError('');
     setDraftProgress(0);
     setDrafting(true);
     try{
-      const result=await api(path+'/draft-ai','POST',{consent:true});
+      const result=await api(path+'/draft-ai','POST',chicken?undefined:{consent:true});
+      if(chicken){
+        setProject(result);
+        setSelected(result.segments.find(segment=>segment.source==='demo-ai')?.id);
+        setRail('descriptions');
+        setDrafting(false);
+        setStatus({message:'ร่างตัวอย่างพร้อมตรวจทาน '+result.segments.filter(segment=>segment.source==='demo-ai').length+' ช่วง'});
+        return;
+      }
       setDraftProgress(result.job?.progress||0);
     }catch(err){setDraftError(err.message);setDrafting(false);}
   }
@@ -228,8 +237,9 @@ export default function Editor({initial}) {
           onNext={nextPending} notice={<Notice {...status}/>}
           aiControl={project.mode!=='sample'&&<div className="draft-ai-controls">
             {drafting?<><span role="status">กำลังร่างคำบรรยายด้วย AI</span><progress value={draftProgress} max={100} aria-label="ความคืบหน้าการร่างด้วย AI"/></>:
-              project.canDraft?<button type="button" className="button secondary small" onClick={generateDrafts} disabled={busy}><Icon name="sparkle" size={15}/> ร่างคำบรรยายด้วย AI</button>:
-              <p>AI ยังไม่ได้เชื่อมต่อ คุณเริ่มเขียนจากช่วงแนะนำได้</p>}
+              project.canDraft?<button type="button" className="button secondary small" onClick={generateDrafts} disabled={busy}><Icon name="sparkle" size={15}/> {chicken?'สร้างร่างด้วย AI · เดโม':'ร่างคำบรรยายด้วย AI'}</button>:
+              !chicken&&<p>AI ยังไม่ได้เชื่อมต่อ คุณเริ่มเขียนจากช่วงแนะนำได้</p>}
+            {chicken&&<p>{project.canDraft?'เดโมใช้ชุดร่างที่เตรียมจากภาพในคลิป':'เลือกช่วงเพื่อเทียบร่างกับภาพ แล้วอนุมัติช่วงที่ต้องการนำไปสร้างเสียง'}{!project.canDraft&&project.tts==='sample'&&' เสียงที่เตรียมไว้ใช้กับข้อความเดิมและปรับเวลาได้'}</p>}
             {draftError&&<Notice message={draftError} error/>}
           </div>}>
           {project.segments.map(segment=><Segment key={segment.id} segment={segment} active={segment.id===selected}

@@ -89,9 +89,9 @@ export default function Landing() {
     rememberUpload(file);
     router.push('/new');
   }
-  async function demo() {
+  async function demo(sample='') {
     setOpening(true);setError('');
-    try {const {id}=await api('/demo','POST');router.push('/review/'+id);}
+    try {const {id}=await api('/demo'+sample,'POST');router.push('/review/'+id);}
     catch(err){setError(err.message);setOpening(false);}
   }
   const [,currentTitle,currentText,currentIcon]=layers[active];
@@ -113,6 +113,7 @@ export default function Landing() {
             onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDrag(false);}}
             onDrop={e=>{e.preventDefault();setDrag(false);selectFile(e.dataTransfer.files[0]);}}>
             <button type="button" className="button primary" onClick={()=>input.current.click()}><Icon name="upload"/> เลือกวิดีโอ</button>
+            <button type="button" className="button secondary" onClick={()=>demo('/chicken')} disabled={opening}><Icon name="film"/> ลองเดโม</button>
             <span>หรือลากไฟล์มาวาง<br/><small>MP4, MOV, WebM · สูงสุด 200 MB · 10 นาที</small></span>
             <input hidden ref={input} type="file" accept={acceptedVideo} aria-label="เลือกไฟล์วิดีโอ"
               onChange={e=>{selectFile(e.target.files[0]);e.target.value='';}}/>
@@ -168,7 +169,7 @@ export default function Landing() {
       <SignalBridge tone="signal-studio"/>
       <div className="story-container" data-reveal>
         <div className="story-heading"><div><h2 id="studio-heading">ทุกคำบรรยาย<br/>ผ่านมือคนตรวจทาน</h2><p>กลับมาที่ฉากห้องเรียนอีกครั้ง ลองแก้คำบรรยายและจังหวะในโปรเจกต์จริง แล้วฟังผลในหน้าตัวอย่าง</p></div>
-          <button className="button secondary" onClick={demo} disabled={opening}>ทดลองโครงการตัวอย่าง <Icon name="arrow"/></button></div>
+          <button className="button secondary" onClick={()=>demo()} disabled={opening}>ทดลองโครงการตัวอย่าง <Icon name="arrow"/></button></div>
         <figure><img src="/studio-preview.jpg" alt="หน้าตรวจทาน AD Copilot วิดีโอและไทม์ไลน์อยู่ซ้าย และช่องแก้คำบรรยายอยู่ขวา" loading="lazy" width="1440" height="900"/><figcaption>หน้าตรวจทานจริง · โครงการตัวอย่าง</figcaption></figure>
         {error&&<Notice message={error} error/>}
       </div>

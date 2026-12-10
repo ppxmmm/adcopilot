@@ -10,7 +10,7 @@ export function Segment({segment:s,active,atPlayhead,draft,busy,onSelect,onChang
   const duration=estimate(text);
   return <article className={'segment'+(active?' selected':'')}>
     <button className="segment-heading" type="button" aria-current={atPlayhead?'time':undefined} aria-expanded={active} aria-controls={'controls-'+s.id} onClick={onSelect}>
-      <span className="mono">{clock(s.startTime,true)} – {clock(s.endTime,true)}</span><span className="segment-badges">{s.deliveryMode==='pause'&&<span className="badge">หยุดภาพ</span>}{s.source==='ai'&&<span className="badge ai">ร่างโดย AI</span>}<Badge status={s.status}/></span>
+      <span className="mono">{clock(s.startTime,true)} – {clock(s.endTime,true)}</span><span className="segment-badges">{s.deliveryMode==='pause'&&<span className="badge">หยุดภาพ</span>}{s.source==='ai'&&<span className="badge ai">ร่างโดย AI</span>}{s.source==='demo-ai'&&<span className="badge ai">ร่าง AI ตัวอย่าง</span>}<Badge status={s.status}/></span>
       {!active&&<span className="collapsed-text">{text}</span>}
     </button>
     <div id={'controls-'+s.id} hidden={!active}>
