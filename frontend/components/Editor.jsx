@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import Link from 'next/link';
-import {descriptionAt,published} from '../../shared/domain.js';
+import {CHICKEN_DEMO_ID,descriptionAt,published} from '../../shared/domain.js';
 import {api} from '../lib/api.js';
 import {Icon,Notice,PageTitle,Shell,Stages} from './Ui.jsx';
 import VideoPlayer from './VideoPlayer.jsx';
@@ -241,6 +241,7 @@ export default function Editor({initial}) {
               !chicken&&<p>AI ยังไม่ได้เชื่อมต่อ คุณเริ่มเขียนจากช่วงแนะนำได้</p>}
             {chicken&&<p>{project.canDraft?'เดโมใช้ชุดร่างที่เตรียมจากภาพในคลิป':'เลือกช่วงเพื่อเทียบร่างกับภาพ แล้วอนุมัติช่วงที่ต้องการนำไปสร้างเสียง'}{!project.canDraft&&project.tts==='sample'&&' เสียงที่เตรียมไว้ใช้กับข้อความเดิมและปรับเวลาได้'}</p>}
             {draftError&&<Notice message={draftError} error/>}
+            {draftError&&chicken&&!project.demoLocal&&<Link className="text-link" href={'/review/'+CHICKEN_DEMO_ID} onNavigate={guard}>เปิดเดโมใหม่</Link>}
           </div>}>
           {project.segments.map(segment=><Segment key={segment.id} segment={segment} active={segment.id===selected}
             atPlayhead={segment.id===playbackRange} draft={drafts[segment.id]} busy={busy}

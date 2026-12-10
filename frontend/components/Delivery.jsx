@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {audible,clock,descriptionAt,published} from '../../shared/domain.js';
 import {api} from '../lib/api.js';
+import {downloadChickenDemo} from '../lib/chicken-demo.js';
 import {Icon,Notice,PageTitle,Shell,Stages} from './Ui.jsx';
 import VideoPlayer from './VideoPlayer.jsx';
 
@@ -68,8 +69,11 @@ export default function Delivery({initial,previewTime,onClose,onReview,onProject
   async function download(e) {
     e.preventDefault();setBusy(true);setStatus({message:'กำลังเตรียมไฟล์…'});
     try{
-      const response=await fetch(url+'/export/'+exportFormat);
-      if(!response.ok)throw new Error((await response.json()).error);
+      const response=await (project.demoLocal?downloadChickenDemo(project,exportFormat):fetch(url+'/export/'+exportFormat));
+      if(!response.ok){
+        const failure=await response.json().catch(()=>null);
+        throw new Error(failure?.error||'ส่งออกไม่สำเร็จ กรุณาลองอีกครั้ง');
+      }
       const objectUrl=URL.createObjectURL(await response.blob());
       const a=document.createElement('a');a.href=objectUrl;a.download='ad-copilot.'+exportFormat;a.click();
       setTimeout(()=>URL.revokeObjectURL(objectUrl),10000);
@@ -126,13 +130,13 @@ export default function Delivery({initial,previewTime,onClose,onReview,onProject
         </section>}
         {missing.length>generatable.length&&<p className="callout">{project.mode==='chicken'?'เสียงเดโมใช้กับข้อความตัวอย่างเดิมได้ การสร้างเสียงจากข้อความที่แก้ต้องเชื่อมผู้ให้บริการเสียง':'ต้องตั้งค่าผู้ให้บริการเสียงเพื่อสร้างเสียงสำหรับโครงการนี้'}</p>}
         {approved.length>0&&<details className="deliver-section" open={!canGenerate}><summary>ดาวน์โหลดผลงาน</summary>
-          {hasPause&&<p>ใช้ลิงก์สำหรับผู้ชมเพื่อเล่นช่วงหยุดภาพพร้อมเสียงบรรยาย</p>}
+          {hasPause&&<p>{project.demoLocal?'เปลี่ยนช่วงหยุดภาพเป็นแทรกเสียงก่อนดาวน์โหลดวิดีโอหรือเสียง':'ใช้ลิงก์สำหรับผู้ชมเพื่อเล่นช่วงหยุดภาพพร้อมเสียงบรรยาย'}</p>}
           <form onSubmit={download}><label>ประเภทไฟล์<select value={exportFormat} onChange={e=>setFormat(e.target.value)}>
             {formats.map(([ext,title,needsAudio])=><option key={ext} value={ext} disabled={needsAudio&&!canExportAudio}>{title}</option>)}</select></label>
             <button className={'button '+(canGenerate?'secondary':'primary')} type="submit" disabled={busy}><Icon name="download"/> ดาวน์โหลด</button>
           </form>
         </details>}
-        <details className="share-panel"><summary>ลิงก์สำหรับผู้ชม</summary><p>ผู้ที่มีลิงก์ดูวิดีโอและฟังคำบรรยายที่อนุมัติแล้วได้</p>
+        {!project.demoLocal&&<details className="share-panel"><summary>ลิงก์สำหรับผู้ชม</summary><p>ผู้ที่มีลิงก์ดูวิดีโอและฟังคำบรรยายที่อนุมัติแล้วได้</p>
           {project.share&&<input ref={shareInput} readOnly value={typeof window!=='undefined'?location.origin+'/watch/'+project.share:'/watch/'+project.share}
             aria-label="ลิงก์หน้าผู้ชม" onFocus={e=>e.target.select()}/>}
           <div className="share-actions">
@@ -140,7 +144,7 @@ export default function Delivery({initial,previewTime,onClose,onReview,onProject
               <Link className="text-link" href={'/watch/'+project.share} onNavigate={guard}>เปิดหน้าผู้ชม <Icon name="arrow" size={15}/></Link></>}
             <button className={project.share?'text-link':'button secondary small'} type="button" onClick={toggleShare} disabled={shareBusy||busy}>{project.share?'ปิดลิงก์ผู้ชม':'เปิดลิงก์ผู้ชม'}</button>
           </div>
-        </details>
+        </details>}
       </section>
     </div>
   </div>;

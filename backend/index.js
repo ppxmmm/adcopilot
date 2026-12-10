@@ -4,13 +4,14 @@ import {randomUUID} from 'node:crypto';
 import {createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync} from 'node:fs';
 import {stat, rm} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
+import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {pipeline} from 'node:stream/promises';
 import {Transform} from 'node:stream';
 import {analyze, ff, findCandidates, inspectSignals, probe} from './media.js';
 import {narrate, ttsMode, visionEnabled, voices} from './providers.js';
 import {coverInfo,saveCover} from './cover.js';
-import {audible, clock, editSegment, published, validateSegment} from '../shared/domain.js';
+import {audible, CHICKEN_DEMO_ID, clock, editSegment, published, validateSegment} from '../shared/domain.js';
 
 const base = resolve(process.env.DATA_DIR || 'data');
 const here = fileURLToPath(new URL('.',import.meta.url));
@@ -52,8 +53,19 @@ const chicken = {
 const chickenStory = {
   revision:2,
   cues:JSON.parse(readFileSync(join(sample,'chicken/story/cues.json'),'utf8')),
-  audioPrefix:'chicken/story/cue-'
+  audioPrefix:'chicken/story/cue-',
+  durations:JSON.parse(readFileSync(join(sample,'chicken/story/audio-durations.json'),'utf8'))
 };
+const demoProject = {
+  id:CHICKEN_DEMO_ID, title:'Chicken · เรื่องเล่าของโซ่อาหาร',
+  description:'ฟังว่าอาหารและพลังงานส่งต่อจากต้นไม้ไปถึงเหยี่ยวอย่างไร',
+  videoPath:chicken.video, duration:chicken.duration, status:'ready', mode:'chicken',
+  demoRevision:chickenStory.revision, demoLocal:true, diagnostics:chicken.diagnostics, voices, tts:'sample'
+};
+const demoDrafts = chickenStory.cues.map(([startTime,endTime,descriptionText],index)=>({
+  index, startTime, endTime, descriptionText, audioDuration:chickenStory.durations[index], audioPath:'cue-'+index+'.mp3'
+}));
+let demoExports = 0;
 const samples = {
   sample:{poster:'classroom.jpg', diagnostics:demoSignals, cues:demoCue, audioPrefix:'cue-'},
   chicken:{...chicken, audioPrefix:'chicken/cue-'}
@@ -88,7 +100,7 @@ function createChickenDemo(user) {
   if (current) return current.id;
   const id = randomUUID();
   run("INSERT INTO projects(id,ownerId,title,description,videoPath,duration,status,mode,demoRevision) VALUES(?,?,?,?,?,?,'ready','chicken',?)",
-    id,user,'Chicken · เรื่องเล่าของโซ่อาหาร','ฟังว่าอาหารและพลังงานส่งต่อจากต้นไม้ไปถึงเหยี่ยวอย่างไร',chicken.video,chicken.duration,chickenStory.revision);
+    id,user,demoProject.title,demoProject.description,chicken.video,chicken.duration,chickenStory.revision);
   return id;
 }
 function draftChicken(p) {
@@ -269,11 +281,10 @@ async function makeAudio(p,s,voice,user) {
     if (!saved) await rm(output,{force:true});
   }
 }
-async function exportMedia(req,res,p,kind) {
-  const list = audible(segments(p.id));
+async function exportMedia(req,res,p,kind,list=audible(segments(p.id))) {
   if(list.some(s=>s.deliveryMode==='pause'))throw fail('ใช้ลิงก์ผู้ชมเพื่อเล่นช่วงหยุดภาพพร้อมเสียงบรรยาย');
   if (!list.length) throw fail('ต้องมีเสียงที่สร้างจากคำบรรยายที่อนุมัติแล้ว');
-  const dir = folder(p.id);
+  const dir = p.demoLocal?tmpdir():folder(p.id);
   const out = join(dir,randomUUID()+'.'+(kind==='wav'?'wav':'mp4'));
   const input = projectMedia(p,'video');
   const audio = kind==='mp4' && (await probe(input)).streams.some(s=>s.codec_type==='audio');
@@ -291,12 +302,48 @@ async function exportMedia(req,res,p,kind) {
   const limiter = p.mode==='chicken'?'aresample=192000,alimiter=limit=0.72:level=0:latency=1,aresample=48000':'alimiter=limit=0.95';
   filters.push(sources+'amix=inputs='+(list.length+Number(audio))+':normalize=0:duration=longest,'+limiter+',apad,atrim=duration='+p.duration+'[out]');
   try {
-    const mp4Options = ['-map','0:v:0','-c:v','copy','-c:a','aac',...(p.mode==='chicken'?['-b:a','192k']:[]),'-movflags','+faststart'];
-    await ff([...programInputs,...inputs,'-filter_complex',filters.join(';'),...(offset?mp4Options:[]),'-map','[out]',out]);
-    const now = audible(segments(p.id));
-    if (now.length !== list.length || list.some(s=>!now.some(n=>n.id===s.id&&n.audioPath===s.audioPath))) throw fail('คำบรรยายเปลี่ยนระหว่างส่งออก กรุณาลองใหม่',409);
+    const mp4Options = ['-map','0:v:0','-c:v','copy','-c:a','aac',...(p.mode==='chicken'?['-b:a',p.demoLocal?'72k':'192k']:[]),'-movflags','+faststart'];
+    const wavOptions = p.demoLocal?['-ac','1','-ar','16000']:[];
+    await ff([...programInputs,...inputs,'-filter_complex',filters.join(';'),...(offset?mp4Options:wavOptions),'-map','[out]',out]);
+    if (!p.demoLocal) {
+      const now = audible(segments(p.id));
+      if (now.length !== list.length || list.some(s=>!now.some(n=>n.id===s.id&&n.audioPath===s.audioPath))) throw fail('คำบรรยายเปลี่ยนระหว่างส่งออก กรุณาลองใหม่',409);
+    }
     await sendFile(req,res,out,{download:'ad-'+(offset?'mixed':'track')+'.'+kind,privateFile:true});
   } finally {await rm(out,{force:true});}
+}
+async function localDemo(req,res,url,action,segmentId) {
+  const method = req.method;
+  if (method==='GET'&&!action) return json(res,{...demoProject,drafts:demoDrafts});
+  if (method==='GET'||method==='HEAD') {
+    if (action==='video'||action==='poster') return sendFile(req,res,projectMedia(demoProject,action),{privateFile:true});
+    if (action==='audio') {
+      const cue = demoDrafts.find(s=>s.audioPath===url.searchParams.get('v'));
+      if (cue) return sendFile(req,res,presetAudio(demoProject,cue),{privateFile:true});
+    }
+  }
+  if (action==='render'&&method==='POST'&&['mp4','wav'].includes(segmentId)) {
+    const {cues} = await jsonBody(req);
+    if (!Array.isArray(cues)||!cues.length||cues.length>demoDrafts.length) throw fail('เลือกช่วงเสียงเดโมที่จะส่งออก');
+    const list = [];
+    for (const item of cues) {
+      const cue = Number.isInteger(item?.index)?demoDrafts[item.index]:null;
+      if (!cue) throw fail('ช่วงเสียงเดโมไม่ถูกต้อง');
+      try {
+        const segment = validateSegment({...cue,startTime:item.startTime,endTime:item.endTime},demoProject.duration,list);
+        if (cue.audioDuration>segment.endTime-segment.startTime) throw new Error('เสียงบรรยายยาวเกินช่วงที่เลือก');
+        list.push({...segment,audioDuration:cue.audioDuration});
+      } catch(error) {throw fail(error.message);}
+    }
+    if (demoExports>=3) {
+      res.setHeader('Retry-After','2');
+      throw fail('กำลังส่งออกหลายไฟล์พร้อมกัน กรุณาลองอีกครั้ง',429);
+    }
+    demoExports++;
+    try {return await exportMedia(req,res,demoProject,segmentId,list);}
+    finally {demoExports--;}
+  }
+  throw fail('ไม่พบรายการเดโม',404);
 }
 async function route(req,res) {
   const url = new URL(req.url,'http://localhost');
@@ -307,6 +354,8 @@ async function route(req,res) {
     throw fail('ไม่อนุญาตให้ส่งคำขอจากเว็บไซต์นี้',403);
   res.setHeader('X-Content-Type-Options','nosniff');
   if (!path.startsWith('/api/')) throw fail('ไม่พบหน้า',404);
+  const [, , , id, action, segmentId, subaction] = path.split('/');
+  if (path.startsWith('/api/projects/')&&id===CHICKEN_DEMO_ID) return localDemo(req,res,url,action,segmentId);
   if (path.startsWith('/api/share/') && (method==='GET'||method==='HEAD')) {
     const [, , , token, action, segmentId] = path.split('/');
     const shared = one('SELECT p.* FROM shares s JOIN projects p ON p.id=s.projectId WHERE s.token=? AND p.status=\'ready\'',token);
@@ -328,7 +377,6 @@ async function route(req,res) {
   if (path==='/api/demo' && method==='POST') return json(res,{id:createDemo(user)});
   if (path==='/api/demo/chicken' && method==='POST') return json(res,{id:createChickenDemo(user)});
   if (path==='/api/upload' && method==='POST') return json(res,await upload(req,user,url),201);
-  const [, , , id, action, segmentId, subaction] = path.split('/');
   const p = path.startsWith('/api/projects/') && one('SELECT * FROM projects WHERE id=? AND ownerId=?',id,user);
   if (!p) throw fail('ไม่พบโครงการ',404);
   if (!action && method==='GET') return json(res,details(p));

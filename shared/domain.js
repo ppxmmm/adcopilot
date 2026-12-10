@@ -1,3 +1,4 @@
+export const CHICKEN_DEMO_ID = 'chicken-demo';
 export const published = (segments) => segments.filter(s => s.status === 'approved');
 export const audible = (segments) => published(segments).filter(s => s.audioPath && s.audioDuration > 0 && (s.deliveryMode==='pause'||s.audioDuration <= s.endTime - s.startTime));
 export const activeAt = (segments, time) => segments.find(s => time >= s.startTime && time < Math.min(s.endTime, s.startTime + s.audioDuration));

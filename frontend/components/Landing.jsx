@@ -1,6 +1,8 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
+import Link from 'next/link';
+import {CHICKEN_DEMO_ID} from '../../shared/domain.js';
 import {api} from '../lib/api.js';
 import {acceptedVideo,fileError,rememberUpload} from '../lib/upload.js';
 import {Icon,Notice,Shell} from './Ui.jsx';
@@ -89,9 +91,9 @@ export default function Landing() {
     rememberUpload(file);
     router.push('/new');
   }
-  async function demo(sample='') {
+  async function demo() {
     setOpening(true);setError('');
-    try {const {id}=await api('/demo'+sample,'POST');router.push('/review/'+id);}
+    try {const {id}=await api('/demo','POST');router.push('/review/'+id);}
     catch(err){setError(err.message);setOpening(false);}
   }
   const [,currentTitle,currentText,currentIcon]=layers[active];
@@ -113,7 +115,7 @@ export default function Landing() {
             onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDrag(false);}}
             onDrop={e=>{e.preventDefault();setDrag(false);selectFile(e.dataTransfer.files[0]);}}>
             <button type="button" className="button primary" onClick={()=>input.current.click()}><Icon name="upload"/> เลือกวิดีโอ</button>
-            <button type="button" className="button secondary" onClick={()=>demo('/chicken')} disabled={opening}><Icon name="film"/> ลองเดโม</button>
+            <Link className="button secondary" href={'/review/'+CHICKEN_DEMO_ID}><Icon name="film"/> ลองเดโม</Link>
             <span>หรือลากไฟล์มาวาง<br/><small>MP4, MOV, WebM · สูงสุด 200 MB · 10 นาที</small></span>
             <input hidden ref={input} type="file" accept={acceptedVideo} aria-label="เลือกไฟล์วิดีโอ"
               onChange={e=>{selectFile(e.target.files[0]);e.target.value='';}}/>

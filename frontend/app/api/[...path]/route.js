@@ -2,7 +2,7 @@ export const runtime='nodejs';
 export const dynamic='force-dynamic';
 
 const requestHeaders=['cookie','sec-fetch-site','content-type','content-length','range'];
-const responseHeaders=['content-type','content-length','content-range','accept-ranges','content-disposition','cache-control','set-cookie','x-content-type-options'];
+const responseHeaders=['content-type','content-length','content-range','accept-ranges','content-disposition','cache-control','set-cookie','x-content-type-options','retry-after'];
 
 function allowsOrigin(request) {
   if(request.method==='GET'||request.method==='HEAD')return true;
