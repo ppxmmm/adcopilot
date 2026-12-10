@@ -146,7 +146,13 @@ export default function Landing() {
           <img src="/demo/classroom.jpg" alt="" loading="lazy" width="1280" height="720"/>
           <div className="layer-caption" aria-live="polite"><div className="layer-copy" key={active}><span className="mono">00:12–00:16</span><h3><Icon name={currentIcon}/> {currentTitle}</h3><p>{currentText}</p></div></div>
         </div>
-        <div className="story-wave" key={active} data-wave-layer={active} aria-hidden="true">{Array.from({length:48},(_,n)=><i key={n} style={{'--peak':(16+Math.abs(Math.sin(n*.83+active*.53)*Math.cos(n*.24))*79)+'%','--beat':Math.abs(n-23.5)}}/>)}</div>
+        <div className="story-wave" key={active} data-wave-layer={active} aria-hidden="true">
+          {Array.from({length:48},(_,index)=>{
+            const peak=16+Math.abs(Math.sin(index*.83+active*.53)*Math.cos(index*.24))*79;
+            // Round away floating-point differences between server and browser renders.
+            return <i key={index} style={{'--peak':`${peak.toFixed(3)}%`,'--beat':String(Math.abs(index-23.5))}}/>;
+          })}
+        </div>
       </div>
       </div>
     </section>
